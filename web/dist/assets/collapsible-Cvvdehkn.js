@@ -1,0 +1,1 @@
+import{i as e}from"./react-Djy0EJvE.js";import{D as t,O as n,k as r}from"./ui-Bto9eXki.js";var i=e();function a({...e}){return i.jsx(r,{"data-slot":`collapsible`,...e})}function o({...e}){return i.jsx(n,{"data-slot":`collapsible-trigger`,...e})}function s({...e}){return i.jsx(t,{"data-slot":`collapsible-content`,...e})}export{s as n,o as r,a as t};
