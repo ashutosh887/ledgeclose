@@ -307,8 +307,8 @@ export default function Flow({ go }: { go: Go }) {
                   const info = codeInfo(r.code)
                   return (
                     <li key={r.code}>
-                      <a href={hashFor("exceptions")}
-                        onClick={(e) => { e.preventDefault(); go("exceptions") }}
+                      <a href={hashFor("exceptions", { code: r.code })}
+                        onClick={(e) => { e.preventDefault(); go("exceptions", { code: r.code }) }}
                         className="grid grid-cols-[minmax(0,13rem)_minmax(0,1fr)_4rem] items-center gap-3 rounded px-1 py-0.5 text-[12px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
                         <span className="truncate">{info.label}</span>
                         <span className="h-2 rounded-full bg-muted"><span className="block h-2 rounded-full" style={{ width: `${(100 * r.count) / max}%`, background: SEVERITY_VAR[info.severity] }} /></span>

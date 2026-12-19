@@ -15,8 +15,8 @@ type SortKey = "invoice_id" | "amount" | "severity"
 
 export default function ExceptionsScreen({ params = {} }: { params?: Record<string, string> }) {
   const { exceptions: ex } = useRun()
-  const [code, setCode] = useState(ALL)
-  const [company, setCompany] = useState(ALL)
+  const [code, setCode] = useState(params.code ?? ALL)
+  const [company, setCompany] = useState(params.company ?? ALL)
   const [sev, setSev] = useState<Severity | typeof ALL>(ALL)
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "severity", desc: false })
