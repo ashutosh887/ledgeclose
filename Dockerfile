@@ -30,6 +30,8 @@ RUN uv sync --frozen --no-dev
 
 # synthetic stand-in set (ours), deterministic for the default seed
 RUN python scripts/make_practice.py --out /app/data/standin
+# synthetic India set (ours, seed 11): GSTR-2B gaps and MSME due dates, selectable on the Run screen
+RUN python scripts/make_india_set.py --out /app/data/india
 
 # a code-only run made at build time, served at once on a cold start; a live run replaces it in the background
 RUN LEDGECLOSE_OFFLINE=1 LEDGECLOSE_DATA=/app/data/standin LEDGECLOSE_OUT=/app/seed/ui LEDGECLOSE_TRACES=/app/seed/traces \
