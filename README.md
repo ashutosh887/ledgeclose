@@ -28,13 +28,19 @@ ledgeclose/
   close.py        accruals, AP journal, trial balance, checklist, sealed exception list
   factory.py      post-deploy loop: proposes and gates rule changes
   llm.py          Bedrock model routing, budget, fallbacks
-  memory.py       SQLite memory across runs (payments, vendor accounts)
+  memory.py       memory across runs: SQLite, or DynamoDB (memory_ddb.py) with a conditional claim before every payment
+  archive.py      archives each run's outputs and trace to S3 with a hash manifest
+  metrics.py      CloudWatch metrics per run; alarm on any unguarded or wrong payment
+  xray.py         exports per-invoice step traces to AWS X-Ray
+  ingest.py       PDF invoices -> invoices.csv (Textract + Haiku + code checks)
+  mt940.py        MT940 bank statement parser
+  cash/           order-to-cash close on the Track 06 pack (gateway, COD, store legs)
   intercompany.py pair, eliminate and balance intercompany entries
   feedback.py     human override -> regression case
   pipeline.py     runs one close end to end, writes outputs and trace
   app.py          controller web app (API + static frontend)
 policies/         pay.cedar and its schema
-infra/            creates the Verified Permissions store and the Guardrail
+infra/            creates the AWS resources: Verified Permissions + Guardrail, DynamoDB + S3, CloudWatch alarms + dashboard, the close-pack lake (S3, Glue, Athena)
 deploy/           container; Lambda function URL deploy (App Runner script for accounts that allow it)
 web/              controller UI (React, built into web/dist)
 eval/             run_eval.py (scoring), run_all.py (all sets), results.md
@@ -212,6 +218,24 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): at 2,000 invoices a quarter, if a person spends m minutes per invoice today, LedgeClose removes about 0.63 x 2,000 x m minutes of handling per quarter and turns the rest into an exception list with reasons; for m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 - Not yet: guard and model prices are list prices, not confirmed against the account's bill.
+
+## AWS services and what each one does
+
+| service | job in LedgeClose | where |
+|---|---|---|
+| Bedrock: Claude Haiku 5.5 | reads invoice notes the rules cannot classify; maps Textract fields | `llm.py`, `ingest.py` |
+| Bedrock: Claude Opus 5.5 | one-sentence hold explanations, numbers checked against facts | `llm.py`, `POST /api/explain/<id>` |
+| Bedrock Guardrails | independent guard model on invoice text (prompt attack, payment-instruction topic) | `aws_guards.py` |
+| Amazon Verified Permissions | second Cedar policy engine; must allow every payment | `aws_guards.py`, `infra/setup_aws.py` |
+| Amazon Textract | AnalyzeExpense on PDF invoices | `ingest.py` |
+| Amazon DynamoDB | payment memory; conditional claim refuses a second payment of the same invoice | `memory_ddb.py` |
+| Amazon S3 | run archive (outputs, trace, hash manifest); the close-pack lake | `archive.py`, `infra/setup_lake.py` |
+| AWS Glue + Amazon Athena | 38 tables over the 1.5 GB close pack, SQL with a 10 GB scan cap | `infra/setup_lake.py` |
+| Amazon CloudWatch | run metrics, alarm on any unguarded or wrong payment, cost-per-invoice alarm, dashboard | `metrics.py`, `infra/setup_observability.py` |
+| AWS X-Ray | per-invoice step traces; trace map shows Bedrock, Guardrails, Verified Permissions | `xray.py` |
+| AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
+
+Every resource is named with a prefix and tagged; scripts read both from the environment and have `--teardown`.
 
 ## Not built
 
