@@ -4,11 +4,13 @@ What LedgeClose is, how it works and its numbers, on one page. This file changes
 
 ## Screens
 
+![LedgeClose landing page](../web/public/help/landing.webp)
+
 | | |
 |---|---|
-| ![Day-one close](../web/public/help/home.webp) Day-one close: wrong payments, paid, held, intercompany, what needs you next | ![Data flow](../web/public/help/flow.webp) Data flow: the pipeline with live counts and Sankey charts |
-| ![Exceptions](../web/public/help/exceptions.webp) Exceptions: every hold with its reasons; a row opens the step trace | ![Pay guard](../web/public/help/guard.webp) Pay guard: a forced payment is denied even with every check faked to pass |
-| ![Cash close](../web/public/help/cash.webp) Cash close: every order from sale to bank, closed, pending or wrong | ![Reconciliations](../web/public/help/recon.webp) Reconciliations: expected against received per source |
+| ![Day-one close](../web/public/help/home.webp) Day-one close: wrong payments, paid, held, intercompany as rings and split bars, what needs you next | ![Data flow](../web/public/help/flow.webp) Data flow: the pipeline with live counts and Sankey charts |
+| ![Exceptions](../web/public/help/exceptions.webp) Exceptions: every hold with its reasons and a treemap of held money by reason; a row opens the step trace | ![Pay guard](../web/public/help/guard.webp) Pay guard: a forced payment is denied even with every check faked to pass |
+| ![Cash close](../web/public/help/cash.webp) Cash close: every order from sale to bank, closed, pending or wrong, with rings and pending and wrong per day | ![Reconciliations](../web/public/help/recon.webp) Reconciliations: expected against received per source, with expected-minus-received bars |
 | ![Sign-off queue](../web/public/help/signoff.webp) Sign-off queue: the controller signs; the guards still decide | ![Ask the close](../web/public/help/ask.webp) Ask the close: questions answered by read-only tools |
 
 ## What it is

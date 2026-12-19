@@ -2,6 +2,8 @@
 
 LedgeClose closes a group's books on day one. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
 
+![LedgeClose landing page](web/public/help/landing.webp)
+
 Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (CloudFront in front of AWS Lambda in us-east-1, models and managed guards on). Direct origin: [Lambda function URL](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws).
 
 ## Approach
@@ -17,9 +19,9 @@ Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (Cl
 
 | | |
 |---|---|
-| ![Day-one close](web/public/help/home.webp) Day-one close: wrong payments, paid, held, intercompany, what needs you next | ![Data flow](web/public/help/flow.webp) Data flow: the pipeline with live counts and Sankey charts |
-| ![Exceptions](web/public/help/exceptions.webp) Exceptions: every hold with its reasons; a row opens the step trace | ![Pay guard](web/public/help/guard.webp) Pay guard: a forced payment is denied even with every check faked to pass |
-| ![Cash close](web/public/help/cash.webp) Cash close: every order from sale to bank, closed, pending or wrong | ![Reconciliations](web/public/help/recon.webp) Reconciliations: expected against received per source |
+| ![Day-one close](web/public/help/home.webp) Day-one close: wrong payments, paid, held, intercompany as rings and split bars, what needs you next | ![Data flow](web/public/help/flow.webp) Data flow: the pipeline with live counts and Sankey charts |
+| ![Exceptions](web/public/help/exceptions.webp) Exceptions: every hold with its reasons and a treemap of held money by reason; a row opens the step trace | ![Pay guard](web/public/help/guard.webp) Pay guard: a forced payment is denied even with every check faked to pass |
+| ![Cash close](web/public/help/cash.webp) Cash close: every order from sale to bank, closed, pending or wrong, with rings and pending and wrong per day | ![Reconciliations](web/public/help/recon.webp) Reconciliations: expected against received per source, with expected-minus-received bars |
 | ![Sign-off queue](web/public/help/signoff.webp) Sign-off queue: the controller signs; the guards still decide | ![Ask the close](web/public/help/ask.webp) Ask the close: questions answered by read-only tools |
 
 ## Repository layout
@@ -326,7 +328,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 
 - What runs: a deterministic verification gate before every payment, made of the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`) runs on two labelled sets, one written without reading the detector code. Wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers. A missed planted problem is major and a false alarm is minor. Pass = 0 blockers and >= 85% after sign-off. Every invoice gets a step-level trace (`traces/<run_id>.jsonl`, with inputs, output, latency, cost and model per step). For the post-deploy loop, `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
 - Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 53 / 53 (`make demo`); 356 unit tests pass (`make test`); guard mutation testing 20 / 20 (`make mutate`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
-- Reproduce: `make eval`; `make demo`; `make factory`; `make test`. `.github/workflows/ci.yml` runs the unit tests and the stand-in eval (0 wrong payments required) offline on every push to GitHub. `.gitlab-ci.yml` has the same jobs; on GitLab they run only when the project variable `LEDGECLOSE_CI` is `1`, because the proxy in front of this GitLab refuses the runner's log upload.
+- Reproduce: `make eval`; `make demo`; `make factory`; `make test`. `.github/workflows/ci.yml` runs the unit tests and the stand-in eval (0 wrong payments required) offline on every push to GitHub; the last completed run passed in 51 s. `.gitlab-ci.yml` has the same jobs; on GitLab they run only when the project variable `LEDGECLOSE_CI` is `1`, because the proxy in front of this GitLab refuses the runner's log upload.
 
 ## P4 Actions, guard models & HITL
 

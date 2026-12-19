@@ -91,15 +91,15 @@ const GLOSSARY: { term: string; def: ReactNode }[] = [
 ]
 
 const SHOTS: { id: ScreenId; caption: string }[] = [
-  { id: "home", caption: "Day-one close: the four facts and what needs you next" },
-  { id: "overview", caption: "Close detail: pay, hold and ask by company and state" },
+  { id: "home", caption: "Day-one close: the four facts as rings and split bars, and what needs you next" },
+  { id: "overview", caption: "Close detail: pay, hold and ask by company and state, and what each step did" },
   { id: "checklist", caption: "Checklist: each close task and its state" },
   { id: "ask", caption: "Ask the close: questions over read-only tools" },
-  { id: "exceptions", caption: "Exceptions: held invoices with reasons" },
+  { id: "exceptions", caption: "Exceptions: held invoices with reasons and held money by reason" },
   { id: "signoff", caption: "Sign-off queue: what the controller signs" },
   { id: "guard", caption: "Pay guard: the force-pay test" },
-  { id: "cash", caption: "Cash close: orders traced to the bank" },
-  { id: "recon", caption: "Reconciliations: expected against actual per source" },
+  { id: "cash", caption: "Cash close: orders traced to the bank, pending and wrong per day" },
+  { id: "recon", caption: "Reconciliations: expected minus received per source" },
   { id: "intercompany", caption: "Intercompany: balances between group companies" },
   { id: "run", caption: "Run on new data" },
   { id: "policy", caption: "Guard policy: the Cedar text" },
