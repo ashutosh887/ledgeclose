@@ -8,7 +8,10 @@ key, a wrong type, a schema error or a policy evaluation error all deny.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
 import math
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +43,27 @@ class GuardDecision:
     reasons: list[str] = field(default_factory=list)
     policy_hash: str = ""
     latency_ms: float = 0.0
+    token: str = ""  # signed authorization, only on allow; the pay executor refuses a payment without it
+
+
+# Signing key for payment authorizations. Created per process, never written anywhere; handed only to
+# the pay executor process at spawn (signing_key_for_executor). Nothing else in the codebase can mint a token.
+_KEY = secrets.token_bytes(32)
+
+
+def _claim(invoice_id: str, vendor_id: str, account: str, amount_paise: int, nonce: str) -> bytes:
+    return json.dumps([invoice_id, vendor_id, account, amount_paise, POLICY_HASH, nonce], separators=(",", ":")).encode()
+
+
+def _issue(ctx: dict) -> str:
+    nonce = secrets.token_hex(8)
+    amt = _to_paise(ctx["amount"], "amount")
+    sig = hmac.new(_KEY, _claim(ctx["invoice_id"], ctx["vendor_id"], ctx["master_bank_account"], amt, nonce), hashlib.sha256).hexdigest()
+    return f"{nonce}.{sig}"
+
+
+def signing_key_for_executor() -> str:
+    return _KEY.hex()
 
 
 def policy_text() -> str:
@@ -132,7 +156,9 @@ def authorize_payment(ctx: dict) -> GuardDecision:
         ids = result.diagnostics.id_annotations_by_reason
         fired = [ids.get(pid, pid) for pid in result.diagnostics.reasons]
         if result.allowed:
-            return done(True, [])
+            d = done(True, [])
+            d.token = _issue(ctx)
+            return d
         forbids = [r for r in fired if r != "permit_clean_payment"]
         return done(False, sorted(forbids) or ["no_permit"])
     except Exception:

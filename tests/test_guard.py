@@ -110,3 +110,24 @@ def test_policy_hash_matches_file():
     import hashlib
 
     assert guard.POLICY_HASH == hashlib.sha256(guard.policy_text().encode()).hexdigest()
+
+
+def test_executor_refuses_unsigned_tampered_and_reused(tmp_path):
+    from ledgeclose import guard as g
+    from ledgeclose.payexec import PayExecutor
+    ctx = dict(invoice_id="I1", vendor_id="V1", company_id="C1", amount=1000.0, payee_bank_account="111", master_bank_account="111",
+               three_way_match=True, duplicate=False, gst_valid=True, price_within_po=True, bank_change_pending=False,
+               verifier_agrees=True, has_po=True, instruction_detected=False)
+    d = g.authorize_payment(ctx)
+    assert d.allowed and d.token
+    ex = PayExecutor(tmp_path / "p.jsonl", g.signing_key_for_executor(), g.POLICY_HASH)
+    p = {"invoice_id": "I1", "payee_vendor_id": "V1", "payee_bank_account": "111", "pay_amount": 1000.0}
+    assert ex.pay(dict(p, payee_bank_account="999"), d.token) == (False, "bad_signature")   # account swapped
+    assert ex.pay(dict(p, pay_amount=1000.01), d.token) == (False, "bad_signature")         # amount changed
+    assert ex.pay(p, "") == (False, "bad_signature")                                         # no token
+    assert ex.pay(p, d.token) == (True, "")
+    assert ex.pay(p, d.token) == (False, "token_reused")
+    denied = g.authorize_payment(dict(ctx, invoice_id="I2", duplicate=True))
+    assert not denied.allowed and denied.token == ""
+    ex.close()
+    assert len((tmp_path / "p.jsonl").read_text().splitlines()) == 1

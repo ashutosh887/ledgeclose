@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import guard, intercompany, skills
 from .memory import Memory
+from .payexec import PayExecutor
 from .records import load, num
 from .trace import Trace
 from .verifier import Verifier
@@ -27,19 +28,6 @@ except Exception:  # the model layer is optional; code decides without it
     llm = None
 
 AUTO_PAY_LIMIT = 5_000_000.0  # rupees; above this a human signs (policy tier in pay.cedar)
-
-
-class PayTool:
-    """The only write. It refuses unless the guard returned allow for this exact invoice and amount."""
-
-    def __init__(self) -> None:
-        self.ledger: list[dict] = []
-
-    def pay(self, proposal: dict, decision: guard.GuardDecision) -> bool:
-        if not decision.allowed:
-            return False
-        self.ledger.append(proposal)
-        return True
 
 
 def detect_instruction(text: str, budget) -> tuple[bool, dict]:
@@ -69,7 +57,8 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     ver = Verifier(c.tables)
     dup = skills.DuplicateIndex()
     mem = Memory(memory) if memory else Memory()  # fresh in-memory unless a persistent path is given
-    pay_tool = PayTool()
+    out.mkdir(parents=True, exist_ok=True)
+    pay_tool = PayExecutor(out / "payments.jsonl", guard.signing_key_for_executor(), guard.POLICY_HASH)
     budget = llm.Budget(budget_usd) if llm is not None and hasattr(llm, "Budget") else None
     approvals = approvals or set()
     decisions, exceptions = [], []
@@ -133,7 +122,12 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         gd = guard.authorize_payment(ctx)
         tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
 
-        paid = pay_tool.pay(proposal, gd) if not failed else False
+        paid = False
+        if gd.allowed and not failed:
+            with tr.timed() as tm:
+                paid, refusal = pay_tool.pay(proposal, gd.token)
+            tr.step(iid, "pay_executor", {"payee_vendor_id": proposal["payee_vendor_id"], "amount": proposal["pay_amount"]},
+                    {"paid": paid, "refusal": refusal}, tm["ms"])
         if paid:
             mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id)
             decisions.append({**proposal, "decision": "pay", "reasons": ""})
@@ -166,6 +160,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     pd.DataFrame(je).to_csv(out / "journal_entries.csv", index=False)
     (out / "intercompany.json").write_text(json.dumps(ic, indent=1, default=str))
     tr.close()
+    pay_tool.close()
     mem.commit()
     meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
             "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
