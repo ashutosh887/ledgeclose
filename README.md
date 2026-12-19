@@ -2,7 +2,7 @@
 
 LedgeClose closes a group's books on day one. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
 
-Live: [ledgeclose on AWS Lambda](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws) (us-east-1, models and managed guards on).
+Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (CloudFront in front of AWS Lambda in us-east-1, models and managed guards on). Direct origin: [Lambda function URL](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws).
 
 ## Approach
 
