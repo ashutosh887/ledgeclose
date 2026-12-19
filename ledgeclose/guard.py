@@ -121,9 +121,14 @@ def _build_request(ctx: dict) -> tuple[dict, list[dict]]:
     risk_signal = ctx.get("risk_signal", False)  # a risk pattern (new vendor, split bill, new account): a human signs
     if type(risk_signal) is not bool:
         raise TypeError("risk_signal must be a bool")
+    # GSTR-2B gate (input tax credit confirmed). The pipeline always sets it; True when no 2B file was given.
+    itc_confirmed = ctx.get("itc_confirmed", True)
+    if type(itc_confirmed) is not bool:
+        raise TypeError("itc_confirmed must be a bool")
     context.update(
         human_approved=human_approved,
         risk_signal=risk_signal,
+        itc_confirmed=itc_confirmed,
         amount_paise=_to_paise(ctx.get("amount"), "amount"),
         auto_pay_limit_paise=_to_paise(ctx.get("auto_pay_limit", DEFAULT_AUTO_PAY_LIMIT), "auto_pay_limit"),
         # Both accounts go to Cedar as-is; the comparison happens in the policy.

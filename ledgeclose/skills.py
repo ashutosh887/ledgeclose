@@ -10,6 +10,7 @@ from .rules import RULES
 
 PRICE_TOL = float(RULES["PRICE_TOL"])      # rupees per unit; anything above the PO price is a hold
 AMOUNT_TOL = float(RULES["AMOUNT_TOL"])      # rupees on totals (rounding across lines)
+ITC_TOL = float(RULES.get("ITC_TOL", 1.0))   # rupees: invoice vs GSTR-2B taxable value and tax
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
 
@@ -78,6 +79,9 @@ def check_gst(c: Close, inv: dict) -> Finding:
     g = inv.get("vendor_gstin", "")
     if not GSTIN_RE.match(g):
         return Finding("check_gst", False, "gst", f"vendor GSTIN '{g}' is not a valid GSTIN")
+    if gstin_cancelled(v):
+        return Finding("check_gst", False, "gstin_cancelled", f"supplier GSTIN {v['gstin']} is cancelled (vendor master gstin_status); no input tax credit, held",
+                       {"gstin_status": v.get("gstin_status")})
     if g != v["gstin"]:
         return Finding("check_gst", False, "gst", f"GSTIN on invoice {g} differs from vendor master {v['gstin']} (state {g[:2]} vs {v['gstin'][:2]})")
     if po and num(inv["gst_rate"]) != num(po["gst_rate"]):
@@ -89,6 +93,51 @@ def check_gst(c: Close, inv: dict) -> Finding:
     if inv.get("gst_type") and inv["gst_type"] != want:
         return Finding("check_gst", False, "gst", f"{inv['gst_type']} charged but supply is {'intra' if want != 'IGST' else 'inter'}-state ({want})")
     return Finding("check_gst", True)
+
+
+def gstin_cancelled(v: dict | None) -> bool:
+    """Optional vendors.csv column gstin_status (from the GST portal's taxpayer search): 'cancelled' holds."""
+    return str((v or {}).get("gstin_status", "")).strip().lower() == "cancelled"
+
+
+def has_2b(c: Close) -> bool:
+    return len(c.tables.get("gstr2b", ())) > 0
+
+
+def _index_2b(c: Close) -> dict[tuple, dict]:
+    """(supplier GSTIN, normalised invoice number) -> summed 2B lines; amendments of one invoice add up."""
+    if "2b" not in c.cache:
+        idx: dict[tuple, dict] = {}
+        for r in c.tables["gstr2b"].to_dict("records"):
+            k = (r.get("ctin", ""), _norm_no(str(r.get("inum", ""))))
+            e = idx.setdefault(k, {"txval": 0.0, "tax": 0.0, "itc_avl": True, "unreadable": False, "rows": 0})
+            vals = [num(r.get(f)) for f in ("txval", "igst", "cgst", "sgst")]
+            if vals[0] is None:
+                e["unreadable"] = True
+            e["txval"] += vals[0] or 0.0
+            e["tax"] += sum(x or 0.0 for x in vals[1:])
+            e["itc_avl"] &= not str(r.get("itc_avl", "")).strip().upper().startswith("N")
+            e["rows"] += 1
+        c.cache["2b"] = idx
+    return c.cache["2b"]
+
+
+def check_itc(c: Close, inv: dict) -> Finding:
+    """GSTR-2B gate. Only runs when gstr2b.csv exists. Input tax credit is confirmed when the supplier filed the
+    invoice (GSTIN + invoice number), taxable value and tax agree within ITC_TOL rupees, and itc_avl is not N.
+    Not confirmed is a sign-off (ask), not a hold: the vendor is still owed the money, the credit is at risk."""
+    tax = num(inv.get("gst_amount")) or 0.0
+    facts = {"itc_at_risk": round(tax, 2)}
+    e = _index_2b(c).get((inv.get("vendor_gstin", ""), _norm_no(str(inv.get("invoice_no", "")))))
+    if not e:
+        return Finding("check_itc", False, "itc_missing_2b", f"invoice {inv.get('invoice_no')} not in the supplier's GSTR-1 as seen in GSTR-2B; ITC of {tax:,.2f} at risk", facts)
+    tx = num(inv.get("taxable_amount")) or 0.0
+    facts.update({"2b_txval": round(e["txval"], 2), "2b_tax": round(e["tax"], 2)})
+    if e["unreadable"] or abs(e["txval"] - tx) > ITC_TOL or abs(e["tax"] - tax) > ITC_TOL:
+        return Finding("check_itc", False, "itc_amount_mismatch", f"GSTR-2B shows taxable {e['txval']:,.2f} and tax {e['tax']:,.2f}; invoice has {tx:,.2f} and {tax:,.2f}", facts)
+    if not e["itc_avl"]:
+        return Finding("check_itc", False, "itc_not_available", f"GSTR-2B marks ITC not available (itc_avl N); ITC of {tax:,.2f} at risk", facts)
+    return Finding("check_itc", True, facts={**facts, "itc_at_risk": 0.0})
 
 
 def check_bank(c: Close, inv: dict) -> Finding:

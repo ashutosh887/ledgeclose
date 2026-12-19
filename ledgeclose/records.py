@@ -15,7 +15,8 @@ import networkx as nx
 import pandas as pd
 
 FILES = {"companies": "companies.csv", "vendors": "vendors.csv", "bank_changes": "vendor_bank_changes.csv",
-         "pos": "purchase_orders.csv", "grns": "goods_receipts.csv", "invoices": "invoices.csv", "ic": "intercompany.csv"}
+         "pos": "purchase_orders.csv", "grns": "goods_receipts.csv", "invoices": "invoices.csv", "ic": "intercompany.csv",
+         "gstr2b": "gstr2b.csv"}  # gstr2b.csv is optional: the GST portal's GSTR-2B (ctin, inum, idt, txval, igst, cgst, sgst, itc_avl)
 
 
 def num(x) -> float | None:
@@ -34,6 +35,7 @@ def num(x) -> float | None:
 class Close:
     tables: dict[str, pd.DataFrame]
     g: nx.MultiDiGraph = field(default_factory=nx.MultiDiGraph)
+    cache: dict = field(default_factory=dict)   # per-close indexes built on first use (GSTR-2B lookup)
 
     def node(self, kind: str, key: str) -> dict | None:
         n = f"{kind}:{key}"
@@ -48,7 +50,7 @@ class Close:
         return out
 
 
-ID_COLS = {"company_id", "vendor_id", "po_id", "grn_id", "invoice_id", "counterparty_id", "gstin", "vendor_gstin", "ifsc", "new_ifsc", "ref", "entry_id", "gst_type"}
+ID_COLS = {"company_id", "vendor_id", "po_id", "grn_id", "invoice_id", "counterparty_id", "gstin", "vendor_gstin", "ifsc", "new_ifsc", "ref", "entry_id", "gst_type", "ctin"}
 ACCT_COLS = {"bank_account", "new_bank_account"}
 
 

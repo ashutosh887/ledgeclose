@@ -141,3 +141,12 @@ def test_risk_signal_needs_signoff():
     d = g.authorize_payment(ctx)
     assert not d.allowed and d.reasons == ["risk_needs_signoff"]
     assert g.authorize_payment(dict(ctx, human_approved=True)).allowed
+
+
+def test_itc_unconfirmed_asks_for_signoff_and_a_signature_lifts_it():
+    d = authorize_payment(clean(itc_confirmed=False))
+    assert not d.allowed and d.reasons == ["itc_unconfirmed"]
+    assert authorize_payment(clean(itc_confirmed=False, human_approved=True)).allowed
+    assert authorize_payment(clean(itc_confirmed=True)).allowed
+    assert authorize_payment(clean()).allowed          # no GSTR-2B file: the fact defaults to confirmed
+    assert authorize_payment(clean(itc_confirmed="no")).reasons == ["guard_error"]   # wrong type fails closed

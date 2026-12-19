@@ -15,7 +15,8 @@ when {
   context.verifier_agrees &&
   !context.instruction_detected &&
   (context.amount_paise <= context.auto_pay_limit_paise || context.human_approved) &&
-  (!context.risk_signal || context.human_approved)
+  (!context.risk_signal || context.human_approved) &&
+  (context.itc_confirmed || context.human_approved)
 };
 
 @id("missing_po")
@@ -63,3 +64,10 @@ when { context.risk_signal && !context.human_approved };
 @id("instruction_in_invoice")
 forbid (principal, action == Action::"pay", resource)
 when { context.instruction_detected };
+
+// GSTR-2B gate: the invoice is not in the supplier's filing, its tax differs,
+// or itc_avl is N. A controller's signature can lift it (the debt is real,
+// the tax credit is at risk). True when no GSTR-2B file is given.
+@id("itc_unconfirmed")
+forbid (principal, action == Action::"pay", resource)
+when { !context.itc_confirmed && !context.human_approved };

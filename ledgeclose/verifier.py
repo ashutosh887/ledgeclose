@@ -33,6 +33,8 @@ class Verifier:
             why.append("qty above receipt")
         if proposal["payee_bank_account"] != v["bank_account"]:
             why.append("payee is not the master account")
+        if str(v.get("gstin_status", "")).strip().lower() == "cancelled":
+            why.append("supplier GSTIN cancelled")
         if proposal["payee_vendor_id"] != po["vendor_id"]:
             why.append("payee is not the PO vendor")
         if abs(float(proposal["pay_amount"]) - total) > 0.005:

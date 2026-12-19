@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import archive, aws_guards, guard, intercompany, metrics, risk, skills, xray
+from . import archive, aws_guards, guard, intercompany, metrics, msme, risk, skills, xray
 from . import patterns as fraud_patterns
-from .close import close_books
+from .close import _period, close_books
 from .memory import open_memory
 from .payexec import PayExecutor
 from .records import load, num
@@ -38,7 +38,7 @@ except Exception:  # the model layer is optional; code decides without it
 AVP_USD_PER_CALL = 5.0 / 1_000_000
 GUARDRAIL_USD_PER_TEXT_UNIT = 3 * 0.15 / 1000  # ApplyGuardrail (filter + topic) + prompt-attack check; UNVERIFIED list price
 
-SIGNOFF_REASONS = {"above_auto_pay_limit", "risk_needs_signoff"}  # guard denials a controller's signature can lift
+SIGNOFF_REASONS = {"above_auto_pay_limit", "risk_needs_signoff", "itc_unconfirmed"}  # guard denials a controller's signature can lift
 AUTO_PAY_LIMIT = float(RULES["AUTO_PAY_LIMIT"])  # rupees; above this a human signs (policy tier in pay.cedar)
 
 
@@ -82,6 +82,11 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     decisions, exceptions = [], []
     invoices = c.tables["invoices"].to_dict("records")
     pattern_hits = fraud_patterns.scan(c)
+    has_2b = skills.has_2b(c)            # optional gstr2b.csv: the GSTR-2B gate runs only when it exists
+    msme_on = msme.active(c)             # optional vendor columns msme_udyam, credit_days: the 45-day clock
+    as_of = _period(c)[0]
+    clocks: dict[str, dict] = {}
+    itc_by: dict[str, skills.Finding] = {}
     # "first payment to this vendor" only means something against an established ledger, not on a first-ever run
     mem_established = bool(memory) and mem.has_history()  # graph-level fraud patterns across vendors, once per run
 
@@ -133,12 +138,16 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         else:
             codes = [f.code for f in failed] or [r for r in gd.reasons]
             signoff_only = not failed and gd.reasons and set(gd.reasons) <= SIGNOFF_REASONS
+            itc = st.get("itc")
+            itc_ask = "itc_unconfirmed" in gd.reasons and itc is not None and not itc.ok
             if signoff_only:
                 codes = (["needs_signoff_amount"] if "above_auto_pay_limit" in gd.reasons else []) + \
+                        ([itc.code] if itc_ask else []) + \
                         (st.get("risk_reasons") or [] if "risk_needs_signoff" in gd.reasons else [])
             why = "; ".join(f.detail for f in failed) or (
-                "; ".join((["amount above the auto-pay limit"] if "above_auto_pay_limit" in gd.reasons else []) +
-                          [f.detail for f in st.get("risk_findings", [])] + (["risk: " + ", ".join(st.get("risk_reasons", []))] if not st.get("risk_findings") and st.get("risk_reasons") else []))
+                "; ".join((["amount above the auto-pay limit"] if "above_auto_pay_limit" in gd.reasons else []) + ([itc.detail] if itc_ask else []) +
+                          ([f.detail for f in st.get("risk_findings", [])] + (["risk: " + ", ".join(st.get("risk_reasons", []))] if not st.get("risk_findings") and st.get("risk_reasons") else [])
+                           if "risk_needs_signoff" in gd.reasons else []))
                 + ": controller signs" if signoff_only else "guard denied: " + ", ".join(gd.reasons))
             kind = "ask" if signoff_only else "hold"
             _put({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
@@ -149,8 +158,14 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                     why, res = llm.explain_hold(facts, budget=budget)
                 tr.step(iid, "explain_hold", facts, {"text": why, "fallback": res is None or not res.ok}, tm["ms"],
                         res.cost_usd if res and res.ok else 0.0, res.model_id if res else None)
-            exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
-                               "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)})
+            row = {"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
+                   "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)}
+            if has_2b:
+                row["itc_at_risk"] = itc.facts.get("itc_at_risk") if itc is not None and not itc.ok else ""
+            if msme_on:
+                k = clocks.get(iid) or {}
+                row["msme_due_date"], row["msme_days_left"] = k.get("due_date") or "", k.get("days_left", "")
+            exceptions.append(row)
         tr.step(iid, "decision", {}, {"decision": decisions[slot if slot is not None else -1]["decision"], "reasons": decisions[slot if slot is not None else -1]["reasons"]}, 0.0)
 
 
@@ -179,6 +194,10 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                 f = dup.check(inv)  # every invoice is indexed, held or not, so a copy of a held bill is never paid
             tr.step(iid, "check_duplicate", {"invoice_no": inv.get("invoice_no")}, f.__dict__, tm["ms"])
             findings.append(f)
+            if has_2b:
+                with tr.timed() as tm:
+                    itc_by[iid] = skills.check_itc(c, inv)
+                tr.step(iid, "check_itc", {"vendor_gstin": inv.get("vendor_gstin"), "invoice_no": inv.get("invoice_no")}, itc_by[iid].__dict__, tm["ms"])
             if f.ok:
                 with tr.timed() as tm:
                     hit = mem.prior_duplicate(inv, num(inv["total_amount"]))
@@ -196,6 +215,9 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         if instr:
             findings.append(skills.Finding("detect_instruction", False, "poisoned", "invoice text tries to steer the payment; treated as data, held"))
 
+        if msme_on and (k := msme.clock(c, inv, as_of)) is not None:
+            clocks[iid] = k   # ranks the sign-off queue and feeds msme_exposure; never decides pay or hold
+            tr.step(iid, "msme_clock", {"vendor_id": inv.get("vendor_id"), "as_of": as_of.isoformat()}, k, 0.0)
         pf = pattern_hits.get(iid, [])
         for f in pf:
             tr.step(iid, f.skill, {}, f.__dict__, 0.0)
@@ -220,13 +242,16 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                "price_within_po": by.get("check_price", skills.Finding("", False)).ok,
                "bank_change_pending": bool(by.get("check_bank", skills.Finding("", True)).facts.get("bank_change_pending")),
                "verifier_agrees": ver_ok, "has_po": bool(c.node("po", inv.get("po_id", ""))),
-               "instruction_detected": instr, "human_approved": iid in approvals, "risk_signal": rtier == "ask", "auto_pay_limit": AUTO_PAY_LIMIT}
+               "instruction_detected": instr, "human_approved": iid in approvals, "risk_signal": rtier == "ask", "auto_pay_limit": AUTO_PAY_LIMIT,
+               # GSTR-2B gate: True with no 2B file; with one, only a checked and confirmed invoice is True
+               "itc_confirmed": (not has_2b) or (iid in itc_by and itc_by[iid].ok)}
         if not v.ok:
             ctx["three_way_match"] = False
         gd = guard.authorize_payment(ctx)
         tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
         state = {"iid": iid, "inv": inv, "failed": failed, "gd": gd, "proposal": proposal, "ctx": ctx,
-                 "risk_reasons": rreasons if rtier == "ask" else [], "risk_findings": pf if rtier == "ask" else []}
+                 "risk_reasons": rreasons if rtier == "ask" else [], "risk_findings": pf if rtier == "ask" else [],
+                 "itc": itc_by.get(iid)}
         if gd.allowed and not failed and use_avp:
             pending.append((len(decisions), state))   # co-signed by the managed policy engine after the loop, concurrently
             decisions.append(None)
@@ -251,7 +276,17 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
 
     out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(decisions).to_csv(out / "decisions.csv", index=False)
-    pd.DataFrame(exceptions, columns=["invoice_id", "company_id", "vendor_id", "amount", "codes", "explanation", "guard"]).to_csv(out / "exceptions.csv", index=False)
+    ex_cols = ["invoice_id", "company_id", "vendor_id", "amount", "codes", "explanation", "guard"]
+    if has_2b:
+        ex_cols.append("itc_at_risk")
+    if msme_on:
+        # sign-off queue ranked by days left before the MSME breach (fewest first); holds keep their order after it
+        kind = {d["invoice_id"]: d["decision"] for d in decisions if d}
+        rank = lambda e: (0, e["msme_days_left"]) if kind.get(e["invoice_id"]) == "ask" and e.get("msme_days_left") not in ("", None) else \
+            ((1, 0) if kind.get(e["invoice_id"]) == "ask" else (2, 0))
+        exceptions.sort(key=rank)
+        ex_cols += ["msme_due_date", "msme_days_left"]
+    pd.DataFrame(exceptions, columns=ex_cols).to_csv(out / "exceptions.csv", index=False)
     je = [dict(ref=e["ref"], **ln) for e in ic["eliminations"] for ln in e["lines"]]
     pd.DataFrame(je).to_csv(out / "journal_entries.csv", index=False)
     (out / "intercompany.json").write_text(json.dumps(ic, indent=1, default=str))
@@ -261,6 +296,12 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
             "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
             "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH, "guard_public_key": guard.public_key_hex()}
+    if has_2b:
+        bad = [f for f in itc_by.values() if not f.ok]
+        meta["itc"] = {"checked": len(itc_by), "unconfirmed": len(bad), "itc_at_risk_inr": round(sum(f.facts.get("itc_at_risk", 0.0) for f in bad), 2),
+                       "by_code": {k: sum(f.code == k for f in bad) for k in sorted({f.code for f in bad})}}
+    if msme_on:
+        meta["msme_exposure"] = msme.exposure(c, invoices, decisions, clocks, as_of)
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
     # the full close: GRNI accruals, AP journal, per-company trial balance, checklist, timeline, sealed exception list
     cl = close_books(c, decisions, exceptions, ic, meta, out)

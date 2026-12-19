@@ -26,5 +26,6 @@ action "pay" appliesTo {
     instruction_detected: Bool,
     human_approved: Bool,
     risk_signal: Bool,
+    itc_confirmed: Bool,
   },
 };

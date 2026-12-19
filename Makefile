@@ -1,7 +1,7 @@
 DATA ?= data/standin
 OUT  ?= out/run
 
-.PHONY: practice eval score override baseline run demo test mutate
+.PHONY: practice eval score override baseline run demo test mutate india
 
 practice:            ## regenerate the stand-in practice set (ours, synthetic)
 	uv run python scripts/make_practice.py --out data/standin
@@ -16,6 +16,11 @@ eval:                ## score the pipeline on the practice set plus every regres
 score:               ## detailed score of one run with the per-type table
 	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT)
 	uv run python eval/run_eval.py --data $(DATA) --run $(OUT)
+
+india:               ## India checks: generate the GSTR-2B + MSME labelled set (seed 11) and score it
+	uv run python scripts/make_india_set.py --out data/india
+	uv run python -m ledgeclose.pipeline --data data/india --out out/india
+	uv run python eval/run_eval.py --data data/india --run out/india
 
 override:            ## make override INV=<id> LABEL=pay|hold PROBLEM=<type>: a human correction becomes a regression case
 	uv run python -m ledgeclose.feedback --data $(DATA) --invoice $(INV) --label $(LABEL) --problem $(PROBLEM)
@@ -36,7 +41,8 @@ test:
 
 mutate:              ## guard mutation testing: weaken each guard rule / verifier check in a temp copy, check the evals notice
 	test -f data/hard_plus/labels.csv || uv run python scripts/make_hard_set.py --out data/hard_plus --mutation-cases
-	LEDGECLOSE_OFFLINE=1 uv run python -m ledgeclose.mutate --sets data/hard_plus data/standin --out out/mutation
+	test -f data/india/labels.csv || uv run python scripts/make_india_set.py --out data/india
+	LEDGECLOSE_OFFLINE=1 uv run python -m ledgeclose.mutate --sets data/hard_plus data/standin data/india --out out/mutation
 
 demo:                ## the three stress tests: dirty input, poisoned action, trace autopsy
 	uv run python scripts/stress_tests.py

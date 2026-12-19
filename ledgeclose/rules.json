@@ -4,5 +4,10 @@
  "AMOUNT_TOL": 1.0,
  "AUTO_PAY_LIMIT": 5000000.0,
  "extra_instruction_patterns": [],
- "benign_note_patterns": []
+ "benign_note_patterns": [],
+ "ITC_TOL": 1.0,
+ "MSME_MAX_DAYS": 45,
+ "MSME_DEFAULT_DAYS": 15,
+ "RBI_BANK_RATE": 0.065,
+ "MSME_INTEREST_MULTIPLE": 3
 }

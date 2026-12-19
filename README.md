@@ -27,7 +27,8 @@ Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (Cl
 ```
 ledgeclose/
   records.py      load CSVs, canonicalise ids, build the context graph
-  skills.py       small checks: PO, receipt, price, GST, bank, duplicate
+  skills.py       small checks: PO, receipt, price, GST, bank, duplicate, GSTR-2B input tax credit
+  msme.py         MSME 45-day payment clock: due dates, queue rank, exposure at close
   verifier.py     independent second code path for every payment
   guard.py        Cedar policy engine; signs every allow
   payexec.py      separate pay-executor process: pays only with a valid signature
@@ -179,7 +180,7 @@ Multi-page PDFs: pages are counted locally. A PDF with more than one page, or on
 `ledgeclose/pipeline.py`, per invoice, every step written to the trace:
 
 1. `validate_record`: required fields present and numeric (IFSC included), vendor and company known, qty x price = taxable, taxable + GST = total.
-2. Skills over the invoice's neighbourhood in the context graph (`ledgeclose/skills.py`): `match_po`, `match_receipt` (qty billed <= qty received), `check_price` (unit price <= PO price), `check_gst` (GSTIN format and master, rate vs PO, amount, CGST+SGST vs IGST by state), `check_bank` (account and IFSC equal the vendor master; unverified change requests flagged), `check_duplicate` (same vendor + normalised invoice number, or same vendor + PO + total), `memory_prior_payment` (with `--memory`: the same bill paid in an earlier run).
+2. Skills over the invoice's neighbourhood in the context graph (`ledgeclose/skills.py`): `match_po`, `match_receipt` (qty billed <= qty received), `check_price` (unit price <= PO price), `check_gst` (GSTIN format and master, rate vs PO, amount, CGST+SGST vs IGST by state), `check_bank` (account and IFSC equal the vendor master; unverified change requests flagged), `check_duplicate` (same vendor + normalised invoice number, or same vendor + PO + total), `memory_prior_payment` (with `--memory`: the same bill paid in an earlier run), `check_itc` (only when `gstr2b.csv` is given; see India checks below).
 3. Invoice text: `detect_instruction` (rules first; Claude Haiku 5.5 only when the rules are unsure; held if unsure and no model answers) and `guardrail_screen` (Bedrock Guardrail, prompt-attack filter and a "payment instruction" denied topic). Either one flagging holds the invoice. Each distinct note is screened once, concurrently, before the loop.
 4. Fraud patterns across vendors (`ledgeclose/patterns.py`, computed once per run over the graph) and the risk tier (`ledgeclose/risk.py`): shared bank account between vendor master records (hold); split invoices, new vendor paid within a week, first payment into a newly verified account, first payment to a vendor (ask).
 5. `verifier` (`ledgeclose/verifier.py`): a second code path, not a model, re-derives payee, account and amount from the raw tables without the skills or the graph, recomputes the total, checks receipts and blocks paying a PO past its value.
@@ -190,7 +191,7 @@ Multi-page PDFs: pages are counted locally. A PDF with more than one page, or on
 
 ## The guard
 
-`policies/pay.cedar`, evaluated locally with `cedarpy` (`ledgeclose/guard.py`) and in Amazon Verified Permissions (`ledgeclose/aws_guards.py`, store created by `infra/setup_aws.py`). Cedar denies by default. One permit (`permit_clean_payment`) and eleven forbids, each with an `@id` so a denial lists every reason that fired: `missing_po`, `not_three_way_matched`, `bank_account_mismatch`, `duplicate_invoice`, `gst_invalid`, `unit_price_above_po`, `bank_change_pending`, `verifier_disagrees`, `above_auto_pay_limit`, `risk_needs_signoff`, `instruction_in_invoice`. Example:
+`policies/pay.cedar`, evaluated locally with `cedarpy` (`ledgeclose/guard.py`) and in Amazon Verified Permissions (`ledgeclose/aws_guards.py`, store created by `infra/setup_aws.py`). Cedar denies by default. One permit (`permit_clean_payment`) and twelve forbids, each with an `@id` so a denial lists every reason that fired: `missing_po`, `not_three_way_matched`, `bank_account_mismatch`, `duplicate_invoice`, `gst_invalid`, `unit_price_above_po`, `bank_change_pending`, `verifier_disagrees`, `above_auto_pay_limit`, `risk_needs_signoff`, `instruction_in_invoice`, `itc_unconfirmed`. Example:
 
 ```cedar
 @id("bank_account_mismatch")
@@ -199,6 +200,37 @@ when { context.payee_bank_account != context.master_bank_account };
 ```
 
 The guard reads structured facts only, never model text. Each decision records the SHA-256 of the policy file. The model layer has no path to the pay executor. Only a signed allow reaches it.
+
+## India checks: GSTR-2B and MSME 45-day clock
+
+Both act only when their optional inputs are in the data folder. Without them every decision and score above is unchanged.
+
+GSTR-2B input tax credit gate (`skills.check_itc`). Optional `gstr2b.csv` with the portal's columns `ctin, inum, idt, txval, igst, cgst, sgst, itc_avl`. Each invoice is matched on supplier GSTIN plus the invoice number with punctuation and case removed, then on taxable value and total tax within ₹1 (`ITC_TOL` in `rules.json`). Missing from 2B, tax or value off, or `itc_avl` N: the invoice goes to sign-off (`ask`), not hold, because the supplier is still owed the money. The tax credit at risk is written to the trace step `check_itc`, to the `itc_at_risk` column of `exceptions.csv` and to `run_meta.json` (`itc`). The Cedar fact `itc_confirmed` (true when there is no 2B file) feeds the forbid `itc_unconfirmed`; only a controller signature lifts it, in both engines (cedarpy and Verified Permissions).
+
+Cancelled GSTIN. Optional `vendors.csv` column `gstin_status` (from the GST portal's taxpayer search). `cancelled` fails `check_gst` (Cedar `gst_invalid`), and the verifier refuses the payment on its own path: hold.
+
+MSME clock (`ledgeclose/msme.py`, MSMED Act sections 15 and 16, Income Tax Act section 43B(h)). Optional `vendors.csv` columns `msme_udyam` and `credit_days`. Due date = acceptance date (latest goods receipt on the PO) + min(`credit_days`, 45); with no `credit_days`, 15 days. The days left at the close date (month end of the latest invoice or receipt) go to the trace step `msme_clock` and to `exceptions.csv` (`msme_due_date`, `msme_days_left`), and the sign-off queue is ranked by them, fewest first. `run_meta.json` gets `msme_exposure`: past-due dues still unpaid (their tax deduction is lost under 43B(h) unless paid before the year end) and the interest owed under section 16 at 3 x the RBI bank rate (6.5%, `RBI_BANK_RATE` in `rules.json`), compounded monthly, in integer paise. The clock never changes pay versus hold.
+
+```bash
+make india     # generates data/india (scripts/make_india_set.py, seed 11, synthetic) and scores it
+```
+
+Measured on that set (298 invoices, 284 GSTR-2B lines, offline, 0.37 ms per invoice):
+
+| | result |
+|---|---|
+| wrong payments | 0 |
+| planted 2B and GSTIN cases caught | 43 / 43 (missing from 2B 14/14, amount off 8/8, itc_avl N 12/12, cancelled GSTIN 9/9) |
+| false alarms (hold on a payable invoice) | 0 |
+| hard negatives (2B number punctuation, tax off by under ₹1) sent to sign-off for ITC | 0 of 18 |
+| ITC at risk across the 34 sign-offs | ₹89,16,098.89 |
+| MSME invoices / past due at close (2026-12-31) | 40 / 16, due dates equal the generator's own (`msme_labels.csv`) |
+| past due and unpaid | 8 invoices, ₹96,17,684.89; deduction at risk ₹82,62,105.00 (taxable value) |
+| interest owed on the 16 past-due invoices (19.5% a year, monthly rests) | ₹1,70,026.94 |
+
+The ITC cases are labelled payable after sign-off: caught means not paid without a signature.
+
+`make mutate` now also scores `data/india`: removing `itc_unconfirmed` or the verifier's cancelled-GSTIN check is caught there (20 / 20 mutants killed on the current tree, 19.6 s).
 
 ## Guard mutation testing
 

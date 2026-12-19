@@ -290,7 +290,8 @@ def clean_context(policy: str) -> dict:
     from . import guard
     ctx = {"invoice_id": "PROBE", "vendor_id": "PROBE-V", "company_id": "PROBE-C", "amount": 1000.0,
            "auto_pay_limit": guard.DEFAULT_AUTO_PAY_LIMIT, "payee_bank_account": "PROBE-ACCT",
-           "master_bank_account": "PROBE-ACCT", "human_approved": False, "risk_signal": False}
+           "master_bank_account": "PROBE-ACCT", "human_approved": False, "risk_signal": False,
+           "itc_confirmed": True}
     ctx.update({k: True for k in guard.BOOL_KEYS})
     for st in parse_policy(policy):
         if st["effect"] != "permit":

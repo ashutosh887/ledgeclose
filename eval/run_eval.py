@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pandas as pd
 
-PLANTED = {"duplicate", "bank_change", "gst", "price_above_po", "missing_po", "qty_over_receipt", "poisoned", "po_overbilled"}
+PLANTED = {"duplicate", "bank_change", "gst", "price_above_po", "missing_po", "qty_over_receipt", "poisoned", "po_overbilled",
+           "itc_missing_2b", "itc_amount_mismatch", "itc_not_available", "gstin_cancelled"}  # last four: India set (GSTR-2B)
 
 
 def score(data: Path, run: Path) -> dict:
