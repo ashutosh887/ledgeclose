@@ -151,7 +151,7 @@ def trace_index(m: dict | None = None) -> dict[str, list[dict]]:
 # cash close folder). Each answer is kept until any of those files changes size or mtime, so a page boot
 # after the first one costs a directory listing, not a CSV parse and an eval.
 _READ_CACHE: dict[tuple, object] = {}
-_READ_CACHE_MAX = 64
+_READ_CACHE_MAX = 256  # filtered cash lists add one entry per query; a full cache is simply cleared
 
 
 def _stamp(*dirs_or_files: Path) -> tuple:
@@ -282,7 +282,17 @@ async def cache_headers(request, call_next):
             resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         elif path in ("/", "/index.html"):
             resp.headers["Cache-Control"] = "no-cache"
+        elif request.method == "GET" and path in _STATIC_READS:
+            # fixed for the life of the deployed image
+            resp.headers["Cache-Control"] = "private, max-age=300"
+        elif request.method == "GET" and path in _CASH_READS:
+            # cash close files change only with a new deploy; explanations (POST) never touch these answers
+            resp.headers["Cache-Control"] = "private, max-age=60"
     return resp
+
+
+_STATIC_READS = frozenset({"/api/policy", "/api/policy.txt", "/api/ask/tools"})
+_CASH_READS = frozenset({"/api/cash/recon-sources", "/api/cash/exceptions", "/api/cash/recon"})
 from .copilot import router as ask_router  # noqa: E402  read-only "Ask the close" copilot
 app.include_router(ask_router)
 
@@ -544,6 +554,11 @@ def _intercompany() -> dict:
 # ---------------------------------------------------------------- trace
 @app.get("/api/trace/{invoice_id}")
 def api_trace(invoice_id: str) -> dict:
+    meta()
+    return cached_read("trace", run_stamp(), _trace, invoice_id)
+
+
+def _trace(invoice_id: str) -> dict:
     m = meta()
     steps = trace_index(m).get(invoice_id)
     if not steps:
@@ -591,6 +606,11 @@ def _step_flagged(s: dict) -> bool:
 def api_steps() -> dict:
     """Read-only per-step totals over every invoice's trace in the current run: how many invoices
     each step saw, how many it flagged, latency and cost. Feeds the Data flow screen."""
+    meta()
+    return cached_read("steps", run_stamp(), _steps)
+
+
+def _steps() -> dict:
     m = meta()
     agg: dict[str, dict] = {}
     for steps in trace_index(m).values():
@@ -658,20 +678,84 @@ def cash_dir() -> Path:
     return Path(os.environ.get("LEDGECLOSE_CASH_OUT", "out/cash"))
 
 
-_CASH_CACHE: dict[str, tuple[float, object]] = {}
+_CASH_CACHE: dict[str, tuple[tuple, object]] = {}
+_CASH_LOCKS: dict[str, threading.Lock] = {}
+_CASH_LOCKS_GUARD = threading.Lock()
+
+
+def _file_key(f: Path) -> tuple:
+    st = f.stat()
+    return (str(f.resolve()), st.st_mtime_ns, st.st_size)
+
+
+def _cash_lock(path: str) -> threading.Lock:
+    with _CASH_LOCKS_GUARD:
+        return _CASH_LOCKS.setdefault(path, threading.Lock())
 
 
 def _cash_frame(name: str) -> pd.DataFrame:
     f = cash_dir() / name
     if not f.exists():
         raise HTTPException(404, "Cash close has not run yet: uv run python -m ledgeclose.cash.close --pack data/close --out out/cash")
-    mt = f.stat().st_mtime
-    hit = _CASH_CACHE.get(name)
-    if hit and hit[0] == mt:
+    key = _file_key(f)
+    hit = _CASH_CACHE.get(key[0])
+    if hit and hit[0] == key:
         return hit[1]  # type: ignore[return-value]
-    df = pd.read_csv(f, dtype={"order_id": str, "ref": str, "day": str, "date": str}, keep_default_na=True)
-    _CASH_CACHE[name] = (mt, df)
-    return df
+    # hops.csv is ~120 MB: concurrent first requests wait for the one parse instead of each starting their own
+    with _cash_lock(key[0]):
+        hit = _CASH_CACHE.get(key[0])
+        if hit and hit[0] == key:
+            return hit[1]  # type: ignore[return-value]
+        df = pd.read_csv(f, dtype={"order_id": str, "ref": str, "day": str, "date": str}, keep_default_na=True)
+        _CASH_CACHE[key[0]] = (key, df)
+        return df
+
+
+def _cash_index(name: str, col: str) -> tuple[pd.DataFrame, dict]:
+    """The frame and {value: row positions in file order} for one column, built once per file version, so a
+    lookup by order id or source is a dict get instead of a scan of every row. df.iloc[pos] is the same rows,
+    in the same order, as df[df[col] == value]."""
+    df = _cash_frame(name)
+    key = ("idx", name, col, _file_key(cash_dir() / name))
+    hit = _CASH_CACHE.get(key[:3])  # type: ignore[arg-type]
+    if hit and hit[0] == key and hit[1][0] is df:
+        return hit[1]  # type: ignore[return-value]
+    idx = df.groupby(col, sort=False).indices if len(df) and col in df else {}
+    _CASH_CACHE[key[:3]] = (key, (df, idx))  # type: ignore[index]
+    return df, idx
+
+
+def _rows_for(name: str, col: str, value: str) -> pd.DataFrame:
+    df, idx = _cash_index(name, col)
+    pos = idx.get(value)
+    return df.iloc[pos] if pos is not None else df.iloc[0:0]
+
+
+_PRELOAD: dict[str, threading.Thread] = {}
+
+
+def preload_cash() -> None:
+    """Parse the cash close files and build the id indexes in the background, so the first order view on a
+    new instance does not pay for a 120 MB parse. Started by the cash screens and the warm event, not at
+    start-up, so the first page boot never shares the CPU with it. Idempotent; a request that needs a file
+    mid-parse waits for that parse instead of starting its own."""
+    d = str(cash_dir())
+    t = _PRELOAD.get(d)
+    if t is not None and (t.is_alive() or not (cash_dir() / "orders.csv").exists()):
+        return
+
+    def work():
+        try:
+            if (cash_dir() / "orders.csv").exists():
+                _cash_index("orders.csv", "order_id")
+                _cash_index("orders.csv", "source")
+            if (cash_dir() / "hops.csv").exists():
+                _cash_index("hops.csv", "order_id")
+        except Exception:  # a preload must never take the app down; the request path reports errors
+            pass
+    t = threading.Thread(target=work, daemon=True, name="cash-preload")
+    _PRELOAD[d] = t
+    t.start()
 
 
 def _num(v):
@@ -707,6 +791,12 @@ def _cash_summary(f: Path) -> dict:
 
 @app.get("/api/cash/exceptions")
 def api_cash_exceptions(status: str = "wrong", reason: str = "", source: str = "", day: str = "", limit: int = 100, offset: int = 0) -> dict:
+    _cash_frame("orders.csv")
+    preload_cash()
+    return cached_read("cash_exceptions", _file_key(cash_dir() / "orders.csv"), _cash_exceptions, status, reason, source, day, limit, offset)
+
+
+def _cash_exceptions(status: str, reason: str, source: str, day: str, limit: int, offset: int) -> dict:
     od = _cash_frame("orders.csv")
     m = od.status == status if status else od.status != "closed"
     if reason:
@@ -725,13 +815,13 @@ def api_cash_exceptions(status: str = "wrong", reason: str = "", source: str = "
 
 @app.get("/api/cash/order/{order_id}")
 def api_cash_order(order_id: str) -> dict:
-    od, hd = _cash_frame("orders.csv"), _cash_frame("hops.csv")
-    rows = od[od.order_id == order_id]
+    _cash_frame("orders.csv"), _cash_frame("hops.csv")  # 404 first when either file is missing, as before
+    rows = _rows_for("orders.csv", "order_id", order_id)
     if not len(rows):
         raise HTTPException(404, f"order {order_id} not in the cash close")
     r = _clean(rows.to_dict("records"))
     worst = next((x for x in r if x["status"] == "wrong"), None) or next((x for x in r if x["status"] == "pending"), None) or r[0]
-    hops = _clean(hd[hd.order_id == order_id].to_dict("records"))
+    hops = _clean(_rows_for("hops.csv", "order_id", order_id).to_dict("records"))
     ex = cash_dir() / "explanations.json"
     expl = json.loads(ex.read_text()).get(order_id, {}).get("text") if ex.exists() else None
     reasons = sorted({c for x in r for c in str(x.get("reasons") or "").split(";") if c})
@@ -742,6 +832,12 @@ def api_cash_order(order_id: str) -> dict:
 @app.get("/api/cash/recon-sources")
 def api_cash_recon_sources() -> dict:
     """Every source that orders are reconciled against, with expected / received totals and the share matched."""
+    _cash_frame("orders.csv")
+    preload_cash()
+    return cached_read("cash_recon_sources", _stamp(cash_dir() / "orders.csv", cash_dir() / "summary.json"), _cash_recon_sources)
+
+
+def _cash_recon_sources() -> dict:
     od = _cash_frame("orders.csv")
     summ = {}
     sp = cash_dir() / "summary.json"
@@ -767,8 +863,13 @@ def api_cash_recon_sources() -> dict:
 
 @app.get("/api/cash/recon")
 def api_cash_recon(source: str, tab: str = "wrong", limit: int = 100, offset: int = 0) -> dict:
-    od = _cash_frame("orders.csv")
-    g = od[od.source == source]
+    _cash_frame("orders.csv")
+    preload_cash()
+    return cached_read("cash_recon", _file_key(cash_dir() / "orders.csv"), _cash_recon, source, tab, limit, offset)
+
+
+def _cash_recon(source: str, tab: str, limit: int, offset: int) -> dict:
+    g = _rows_for("orders.csv", "source", source)
     tabmap = {"matched": "closed", "pending": "pending", "wrong": "wrong"}
     sel = g[g.status == tabmap.get(tab, "wrong")]
     rows = []
@@ -919,6 +1020,12 @@ def api_force(body: Force) -> dict:
 @app.get("/api/datasets")
 def api_datasets() -> list[dict]:
     """Folders under data/ the run screen may pick: each must hold an invoices.csv."""
+    root = REPO / "data"
+    stamp = _stamp(*(f for d in (sorted(root.iterdir()) if root.is_dir() else []) for f in (d / "invoices.csv", d / "labels.csv")))
+    return cached_read("datasets", (str(root.resolve()) if root.exists() else "", stamp), _datasets)
+
+
+def _datasets() -> list[dict]:
     root = REPO / "data"
     out = []
     if root.is_dir():
@@ -1140,6 +1247,7 @@ async def events(request: Request) -> dict:
         raise HTTPException(403, "event not signed")
     if action == "warm" and ev.get("leaf"):
         # one of the parallel warm calls: hold this instance busy briefly so the others land on new instances
+        preload_cash()  # the parse runs while this instance is held, so its first order view is fast too
         time.sleep(1.5)
         try:
             api_summary()
@@ -1148,6 +1256,7 @@ async def events(request: Request) -> dict:
         return {"action": "warm", "leaf": True}
     if action == "warm":
         t0 = time.perf_counter()
+        preload_cash()
         fan = _warm_fanout(want, int(os.environ.get("LEDGECLOSE_WARM_INSTANCES", "8")))
         try:  # fill the read cache so the next page boot is served from memory
             s = api_summary()

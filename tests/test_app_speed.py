@@ -101,3 +101,67 @@ def test_cash_summary_cache_follows_the_file(appmod, tmp_path, monkeypatch):
     assert appmod.api_cash_summary() is a and a["orders"] == 1
     (tmp_path / "summary.json").write_text(json.dumps({"orders": 22}))
     assert appmod.api_cash_summary()["orders"] == 22
+
+
+def _cash_pack(d: Path) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "summary.json").write_text(json.dumps({"orders": 5, "by_source": [{"source": "razorpay", "missing_files": ["a"], "duplicates": 1}]}))
+    (d / "orders.csv").write_text(
+        "order_id,day,channel,leg,source,status,reason,reasons,expected,actual,diff,due_date,detail\n"
+        "1,2026-07-01,Web,gateway,razorpay,wrong,short,short,100,90,-10,,a\n"
+        "2,2026-07-01,Web,gateway,payu,closed,,,50,50,0,,b\n"
+        "1,2026-07-02,Web,cod,cod_x,pending,late,late,100,,,2026-07-09,c\n"
+        "3,2026-07-02,COCO,store,store_a,wrong,gap,gap,10,5,-5,,d\n"
+        "4,2026-07-03,Web,gateway,razorpay,closed,,,20,20,0,,e\n")
+    (d / "hops.csv").write_text("order_id,stage,source,ref,date,amount,status,file,detail\n"
+                                "1,capture,razorpay,r1,2026-07-01,100,ok,f,x\n2,capture,payu,r2,2026-07-01,50,ok,f,y\n"
+                                "1,settle,razorpay,r3,2026-07-02,90,short,f,z\n")
+
+
+def test_cash_index_matches_full_scan(appmod, tmp_path, monkeypatch):
+    """The id/source index returns the same rows, in the same order, as filtering the whole frame."""
+    _cash_pack(tmp_path)
+    monkeypatch.setenv("LEDGECLOSE_CASH_OUT", str(tmp_path))
+    od, hd = appmod._cash_frame("orders.csv"), appmod._cash_frame("hops.csv")
+    for oid in ("1", "2", "3", "nope"):
+        assert appmod._rows_for("orders.csv", "order_id", oid).equals(od[od.order_id == oid])
+        assert appmod._rows_for("hops.csv", "order_id", oid).equals(hd[hd.order_id == oid])
+    for src in ("razorpay", "payu", "nosuch"):
+        assert appmod._rows_for("orders.csv", "source", src).equals(od[od.source == src])
+    o = appmod.api_cash_order("1")
+    assert [x["status"] for x in o["legs"]] == ["wrong", "pending"] and len(o["hops"]) == 2 and o["status"] == "wrong"
+    r = appmod.api_cash_recon("razorpay", "wrong")
+    assert r["total"] == 1 and r["totals"] == {"matched": 1, "pending": 0, "wrong": 1} and r["info"]["expected"] == 120.0
+    assert appmod.api_cash_recon("razorpay", "wrong") is r  # cached
+    srcs = appmod.api_cash_recon_sources()
+    assert appmod.api_cash_recon_sources() is srcs and {s["source"] for s in srcs["sources"]} == {"razorpay", "payu", "cod_x", "store_a"}
+    e = appmod.api_cash_exceptions()
+    assert e["total"] == 2 and appmod.api_cash_exceptions() is e
+    assert appmod.api_cash_exceptions(status="", source="razorpay")["total"] == 1
+
+
+def test_cash_cache_follows_the_file(appmod, tmp_path, monkeypatch):
+    _cash_pack(tmp_path)
+    monkeypatch.setenv("LEDGECLOSE_CASH_OUT", str(tmp_path))
+    assert appmod.api_cash_exceptions()["total"] == 2
+    f = tmp_path / "orders.csv"
+    f.write_text(f.read_text().replace("payu,closed", "payu,wrong"))
+    st = f.stat()
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    assert appmod.api_cash_exceptions()["total"] == 3
+    assert appmod.api_cash_order("2")["status"] == "wrong"
+
+
+def test_steps_and_trace_cached(appmod):
+    s = appmod.api_steps()
+    assert appmod.api_steps() is s and s["steps"]
+    iid = next(iter(appmod.trace_index()))
+    t = appmod.api_trace(iid)
+    assert appmod.api_trace(iid) is t and t["invoice_id"] == iid
+    with pytest.raises(appmod.HTTPException):
+        appmod.api_trace("NO-SUCH-INVOICE")
+
+
+def test_read_cache_headers(appmod):
+    assert _call(appmod.app, "/api/policy")["headers"]["cache-control"] == "private, max-age=300"
+    assert "cache-control" not in _call(appmod.app, "/api/summary")["headers"]  # run-dependent: never cached
