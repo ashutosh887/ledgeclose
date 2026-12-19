@@ -245,12 +245,14 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 | Bedrock: Claude Haiku 5.5 | reads invoice notes the rules cannot classify; maps Textract fields | `llm.py`, `ingest.py` |
 | Bedrock: Claude Opus 5.5 | one-sentence hold explanations, numbers checked against facts | `llm.py`, `POST /api/explain/<id>` |
 | Bedrock Guardrails | independent guard model on invoice text (prompt attack, payment-instruction topic) | `aws_guards.py` |
+| Bedrock AgentCore Evaluations | scores each model explanation for faithfulness and correctness (built-in LLM-as-judge evaluators); an observer, never a gate | `agentcore_eval.py` |
 | Amazon Verified Permissions | second Cedar policy engine; must allow every payment | `aws_guards.py`, `infra/setup_aws.py` |
 | Amazon Textract | AnalyzeExpense on PDF invoices | `ingest.py` |
 | Amazon DynamoDB | payment memory; conditional claim refuses a second payment of the same invoice | `memory_ddb.py` |
 | Amazon S3 | run archive (outputs, trace, hash manifest); the close-pack lake | `archive.py`, `infra/setup_lake.py` |
 | AWS Glue + Amazon Athena | 38 tables over the 1.5 GB close pack, SQL with a 10 GB scan cap | `infra/setup_lake.py` |
 | Amazon CloudWatch | run metrics, alarm on any unguarded or wrong payment, cost-per-invoice alarm, dashboard | `metrics.py`, `infra/setup_observability.py` |
+| Amazon SNS | alarm notifications from the CloudWatch alarms | `infra/setup_observability.py` |
 | AWS X-Ray | per-invoice step traces; trace map shows Bedrock, Guardrails, Verified Permissions | `xray.py` |
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 
