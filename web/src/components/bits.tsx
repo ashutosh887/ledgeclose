@@ -11,7 +11,7 @@ export function Panel({
   return (
     <Card id={id} className={cn("min-w-0 gap-0 py-0", className)}>
       {(title || aside) && (
-        <div data-slot="card-header" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3 sm:px-6">
+        <div data-slot="card-header" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3">
           <div className="min-w-0">
             <CardTitle className="text-[15px] font-semibold tracking-tight">{title}</CardTitle>
             {description && <CardDescription className="mt-0.5 text-[12.5px]">{description}</CardDescription>}

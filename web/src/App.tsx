@@ -193,7 +193,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
       </Sidebar>
 
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur sm:px-6 lg:px-8">
           <SidebarTrigger className="-ml-1" aria-label="Show or hide the menu" />
           <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" />
           <Breadcrumb className="min-w-0">
