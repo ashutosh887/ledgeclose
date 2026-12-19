@@ -169,7 +169,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" render={<a href="#/" aria-label="LedgeClose: open the landing page" />} tooltip="LedgeClose: landing page">
                 <Mark className="size-8" />
-                <div className="grid leading-tight">
+                <div className="grid leading-tight group-data-[collapsible=icon]:hidden">
                   <span className="text-[14px] font-semibold tracking-tight">LedgeClose</span>
                   <span className="text-[11.5px] text-muted-foreground">Group close</span>
                 </div>
