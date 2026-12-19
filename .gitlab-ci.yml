@@ -1,0 +1,27 @@
+# Runs on every push: unit tests and the eval on a freshly generated synthetic set, code-only (no model calls).
+# A wrong payment fails the eval and the pipeline.
+image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+
+variables:
+  LEDGECLOSE_OFFLINE: "1"
+  UV_CACHE_DIR: .uv-cache
+
+cache:
+  key: uv
+  paths: [.uv-cache]
+
+stages: [test]
+
+test:
+  stage: test
+  script:
+    - uv sync --frozen
+    - uv run python scripts/make_practice.py --out data/standin
+    - uv run python scripts/make_hard_set.py --out data/hard
+    - uv run pytest -q
+    - uv run python -m ledgeclose.pipeline --data data/standin --out out/standin
+    - uv run python eval/run_eval.py --data data/standin --run out/standin | tee eval.json
+    - uv run python -c "import json; d=json.load(open('eval.json')); assert d['wrong_payments']==0 and d['blockers']==0, d"
+  artifacts:
+    when: always
+    paths: [eval.json]
