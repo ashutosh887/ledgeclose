@@ -1,6 +1,7 @@
 # Runs on every push: unit tests, then the stand-in eval (0 wrong payments required). Offline: no model calls, no AWS.
-# This GitLab instance has no shared runner for the project, so pipelines are created only when the
-# project variable LEDGECLOSE_CI is "1" (set it once a runner is attached). GitHub Actions runs the same jobs.
+# On this GitLab instance a project runner can pick up jobs, but the proxy in front of GitLab answers 403 to the
+# runner's job-log upload (PATCH /api/v4/jobs/:id/trace), which aborts every job. Pipelines are therefore created
+# only when the project variable LEDGECLOSE_CI is "1"; set it once that upload is allowed. Locally: make test, make eval.
 workflow:
   rules:
     - if: '$LEDGECLOSE_CI == "1"'
