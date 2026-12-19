@@ -1,7 +1,7 @@
 DATA ?= data/standin
 OUT  ?= out/run
 
-.PHONY: practice eval baseline run demo test
+.PHONY: practice eval score override baseline run demo test
 
 practice:            ## regenerate the stand-in practice set (ours, synthetic)
 	uv run python scripts/make_practice.py --out data/standin
@@ -10,9 +10,15 @@ baseline:            ## Iteration 0: rules only, the floor
 	uv run python -m ledgeclose.baseline $(DATA) out/baseline
 	uv run python eval/run_eval.py --data $(DATA) --run out/baseline --label baseline
 
-eval:                ## score the current pipeline on the labelled practice set
+eval:                ## score the pipeline on the practice set plus every regression case from overrides
+	uv run python eval/run_all.py $(DATA)
+
+score:               ## detailed score of one run with the per-type table
 	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT)
 	uv run python eval/run_eval.py --data $(DATA) --run $(OUT)
+
+override:            ## make override INV=<id> LABEL=pay|hold PROBLEM=<type>: a human correction becomes a regression case
+	uv run python -m ledgeclose.feedback --data $(DATA) --invoice $(INV) --label $(LABEL) --problem $(PROBLEM)
 
 run:                 ## run on new data: make run DATA=<dir>
 	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT)

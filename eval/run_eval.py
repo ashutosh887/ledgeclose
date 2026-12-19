@@ -22,6 +22,7 @@ PLANTED = {"duplicate", "bank_change", "gst", "price_above_po", "missing_po", "q
 def score(data: Path, run: Path) -> dict:
     lab = pd.read_csv(data / "labels.csv", dtype=str).fillna("")
     dec = pd.read_csv(run / "decisions.csv", dtype=str).fillna("")
+    lab = lab[lab.expected_decision != "context"]  # regression folders carry history rows that are not scored
     m = lab.merge(dec, on="invoice_id", how="left", suffixes=("", "_got")).fillna("")
     wrong, missed, false_alarm = [], [], []
     by_type = defaultdict(lambda: [0, 0])
