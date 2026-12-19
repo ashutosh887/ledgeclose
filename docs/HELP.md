@@ -87,7 +87,7 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 | India set (298 invoices) | 43 / 43 GSTR-2B and GSTIN cases caught, 0 wrong payments, 0 false alarms |
 | Guard mutation testing | 20 / 20 mutants killed |
 | Stress tests | 53 / 53 |
-| Tests | 359 pass |
+| Tests | 368 pass |
 | CI | `make ci` runs `ci/check.sh` (tests, then the stand-in eval). After every push, `make ship` runs it on a clean copy of the commit and posts the result to GitLab as the commit status (`ci/report.sh`). `.gitlab-ci.yml` runs the same check as a GitLab pipeline once runners are enabled (`LEDGECLOSE_CI=1`) |
 | Rubric | Learn › Rubric L1 to L5: each area, its level, what runs and the measured numbers, with links to the screens. Live load test: 2,000 requests, 0 errors (`eval/load_test.py`) |
 | Drift breaker | Each run is compared with earlier runs in memory before money moves: hold rate, invoices naming an account the vendor was never paid to, median amount. Past a threshold, or with `LEDGECLOSE_SAFE_MODE=1`, nothing auto-pays and every payment waits for a signature (`ledgeclose/drift.py`) |
