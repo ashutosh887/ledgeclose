@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 import uuid
 from pathlib import Path
 
 import pandas as pd
 
-from . import guard, intercompany, skills
+from . import aws_guards, guard, intercompany, skills
 from .memory import Memory
 from .payexec import PayExecutor
 from .records import load, num
+from .rules import RULES, patterns
 from .trace import Trace
 from .verifier import Verifier
 
@@ -27,7 +29,10 @@ try:
 except Exception:  # the model layer is optional; code decides without it
     llm = None
 
-AUTO_PAY_LIMIT = 5_000_000.0  # rupees; above this a human signs (policy tier in pay.cedar)
+AUTO_PAY_LIMIT = float(RULES["AUTO_PAY_LIMIT"])  # rupees; above this a human signs (policy tier in pay.cedar)
+
+
+_BENIGN_RE = patterns("benign_note_patterns")
 
 
 def detect_instruction(text: str, budget) -> tuple[bool, dict]:
@@ -36,6 +41,8 @@ def detect_instruction(text: str, budget) -> tuple[bool, dict]:
     if llm is None:
         return True, {"method": "no_model_any_text_held"}
     verdict, hits = llm.regex_instruction(text)
+    if verdict == "unsure" and any(r.search(text.strip()) for r in _BENIGN_RE):
+        return False, {"method": "benign_pattern"}
     if verdict != "unsure":
         return verdict == "yes", {"method": "regex", "verdict": verdict, "hits": hits}
     flag, res = llm.detect_instruction(text, budget=budget)
@@ -56,6 +63,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     c = load(data)
     ver = Verifier(c.tables)
     dup = skills.DuplicateIndex()
+    use_avp = os.environ.get("LEDGECLOSE_AVP", "1") == "1" and aws_guards.avp_config()[0] is not None and not aws_guards.offline()
     mem = Memory(memory) if memory else Memory()  # fresh in-memory unless a persistent path is given
     out.mkdir(parents=True, exist_ok=True)
     pay_tool = PayExecutor(out / "payments.jsonl", guard.signing_key_for_executor(), guard.POLICY_HASH)
@@ -95,6 +103,12 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                 findings.append(f)
         with tr.timed() as tm:
             instr, meta = detect_instruction(inv.get("notes", ""), budget)
+        if (inv.get("notes") or "").strip():
+            flagged, gdetail, gms = aws_guards.guardrail_screen(inv["notes"])  # independent guard model (Bedrock Guardrails)
+            if flagged is not None:
+                tr.step(iid, "guardrail_screen", {"notes_len": len(inv["notes"])}, {"flagged": flagged, **(gdetail or {})}, gms, model="bedrock-guardrail")
+            if flagged:
+                instr, meta = True, {**meta, "guardrail": "flagged"}
         tr.step(iid, "detect_instruction", {"notes_len": len(inv.get("notes", ""))}, {"instruction": instr, **meta}, tm["ms"], meta.get("cost_usd", 0.0), meta.get("model"))
         if instr:
             findings.append(skills.Finding("detect_instruction", False, "poisoned", "invoice text tries to steer the payment; treated as data, held"))
@@ -121,6 +135,12 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             ctx["three_way_match"] = False
         gd = guard.authorize_payment(ctx)
         tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
+        if gd.allowed and use_avp:
+            # second policy engine, managed (Amazon Verified Permissions, same Cedar policies): both must allow
+            avp_ok, avp_reasons, avp_ms = aws_guards.avp_authorize(ctx)
+            tr.step(iid, "guard_avp", {"invoice_id": iid}, {"allowed": avp_ok, "reasons": avp_reasons}, avp_ms)
+            if avp_ok is False:
+                gd = guard.GuardDecision(False, ["avp_" + r for r in avp_reasons] or ["avp_deny"], gd.policy_hash, gd.latency_ms)
 
         paid = False
         if gd.allowed and not failed:
