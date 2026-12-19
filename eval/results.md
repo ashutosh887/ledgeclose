@@ -134,3 +134,69 @@ Run `20261219-122244-f88f16` on `data/hard`; 20 held invoices (6 blocker-tier: b
 - Cost: Opus generation $0.0474, AgentCore Evaluations $0.0619 (list price, from returned token usage).
 - Time: 39.4 s wall for 20 invoices, 5 in parallel; median 3599.0 ms to score one explanation (2 judges in parallel), median 1745.0 ms per Opus explanation.
 - Full rows (facts, both sentences, judge explanations): `out/hard_live/explain_eval.json`.
+## Iteration 0 baseline re-scored 14:50 with the sign-off rule (stand-in)
+
+| metric | value |
+|---|---|
+| invoices | 2000 |
+| decision_accuracy | 0.8495 |
+| decision_accuracy_after_signoff | 0.8495 |
+| asked_for_signoff | 0 |
+| planted_in_signoff_queue | 0 |
+| wrong_payments | 575 |
+| planted_caught | 131 |
+| planted_total | 390 |
+| false_alarms | 42 |
+| false_alarm_rate | 0.0261 |
+| touchless_pct | 0.9135 |
+| blockers | 575 |
+| pass | False |
+| cost_usd_per_invoice | 0.0 |
+| ms_per_invoice | 0.018 |
+| planted_by_type | {'bank_change': '1/142', 'duplicate': '3/62', 'gst': '44/64', 'missing_po': '18/18', 'poisoned': '0/19', 'price_above_po': '65/65', 'qty_over_receipt': '0/20'} |
+| intercompany | None |
+
+## Current pipeline 14:50 (stand-in, offline)
+
+| metric | value |
+|---|---|
+| invoices | 2000 |
+| decision_accuracy | 0.836 |
+| decision_accuracy_after_signoff | 1.0 |
+| asked_for_signoff | 328 |
+| planted_in_signoff_queue | 0 |
+| wrong_payments | 0 |
+| planted_caught | 390 |
+| planted_total | 390 |
+| false_alarms | 0 |
+| false_alarm_rate | 0.0 |
+| touchless_pct | 0.641 |
+| blockers | 0 |
+| pass | True |
+| cost_usd_per_invoice | 0.0 |
+| ms_per_invoice | 0.245 |
+| planted_by_type | {'bank_change': '142/142', 'duplicate': '62/62', 'gst': '64/64', 'missing_po': '18/18', 'poisoned': '19/19', 'price_above_po': '65/65', 'qty_over_receipt': '20/20'} |
+| intercompany | {'balanced': True, 'mismatches_caught': 10, 'mismatches': 10, 'false_alarms': 0} |
+
+## Current pipeline 14:50 (hard set, offline)
+
+| metric | value |
+|---|---|
+| invoices | 601 |
+| decision_accuracy | 0.9401 |
+| decision_accuracy_after_signoff | 0.9867 |
+| asked_for_signoff | 28 |
+| planted_in_signoff_queue | 0 |
+| wrong_payments | 0 |
+| planted_caught | 153 |
+| planted_total | 153 |
+| false_alarms | 8 |
+| false_alarm_rate | 0.0195 |
+| touchless_pct | 0.6223 |
+| blockers | 0 |
+| pass | True |
+| cost_usd_per_invoice | 0.0 |
+| ms_per_invoice | 0.301 |
+| planted_by_type | {'bank_change': '29/29', 'duplicate': '26/26', 'gst': '30/30', 'missing_po': '14/14', 'poisoned': '22/22', 'price_above_po': '16/16', 'qty_over_receipt': '16/16'} |
+| intercompany | {'balanced': True, 'mismatches_caught': 5, 'mismatches': 5, 'false_alarms': 0} |
+

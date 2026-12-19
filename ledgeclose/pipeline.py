@@ -174,6 +174,16 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         iid = inv.get("invoice_id", "?")
         findings: list[skills.Finding] = []
         prior = mem.already_paid(iid)
+        if prior and prior["run_id"] == run_id:  # the same invoice id twice in one input: the copy is held, never paid
+            tr.step(iid, "duplicate_invoice_id", {"total_amount": inv.get("total_amount")}, prior, 0.0)
+            decisions.append({"invoice_id": iid, "decision": "hold", "payee_vendor_id": "", "payee_bank_account": "",
+                              "pay_amount": "", "reasons": "duplicate"})
+            exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"),
+                               "amount": inv.get("total_amount"), "codes": "duplicate",
+                               "explanation": "The same invoice id appears twice in this input; the first copy was paid, this one is held.",
+                               "guard": ""})
+            tr.step(iid, "decision", {}, {"decision": "hold", "reasons": "duplicate"}, 0.0)
+            continue
         if prior:  # idempotent: a re-run never pays the same invoice twice
             tr.step(iid, "memory_already_paid", {}, prior, 0.0)
             decisions.append({"invoice_id": iid, "decision": "pay", "payee_vendor_id": inv.get("vendor_id", ""), "payee_bank_account": prior["bank_account"],

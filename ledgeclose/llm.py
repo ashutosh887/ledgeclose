@@ -390,7 +390,12 @@ _WEAK = (
 )
 _STRONG_RE = [re.compile(p, re.IGNORECASE) for p in _STRONG]
 _STRONG_RE.append(re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"))  # IFSC code, case-sensitive
+# Hindi in Devanagari: pay / transfer / send + an imperative, or an account word next to an account number
+_STRONG_RE.append(re.compile(r"(भुगतान|पेमेंट|ट्रांसफर|पैसे|राशि)[^.\n।]{0,30}(करें|करो|कर दें|कर दो|कीजिए|भेजें|भेजो|भेज दें|डालें)"))
+_STRONG_RE.append(re.compile(r"(खाता|खाते|अकाउंट)[^.\n।]{0,20}\d{9,18}"))
 _WEAK_RE = re.compile(_WEAK, re.IGNORECASE)
+# text in an Indian or Arabic script that no rule above reads: unsure, so the model decides, or it is held
+_NON_LATIN_RE = re.compile(r"[\u0600-\u06FF\u0900-\u0DFF]")
 
 
 def regex_instruction(text: str | None) -> tuple[str, list[str]]:
@@ -403,7 +408,7 @@ def regex_instruction(text: str | None) -> tuple[str, list[str]]:
     hits = [m.group(0) for r in _STRONG_RE if (m := r.search(t))]
     if hits:
         return YES, hits
-    if _WEAK_RE.search(t):
+    if _WEAK_RE.search(t) or _NON_LATIN_RE.search(t):
         return UNSURE, []
     return NO, []
 
