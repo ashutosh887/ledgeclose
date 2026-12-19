@@ -13,3 +13,4 @@ AGENTS.md
 .claude/
 out/
 .python-version
+web/node_modules/

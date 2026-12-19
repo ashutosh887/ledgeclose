@@ -1,4 +1,4 @@
-"""Controller UI API: summary, trace, forced payment (must deny), sign-off through the guard, path rejection."""
+"""Controller UI API: page, summary, breakdown, intercompany graph, trace, forced payment (must deny), sign-off through the guard, path rejection."""
 import asyncio
 import json
 import subprocess
@@ -95,8 +95,53 @@ def client(tmp_path_factory):
 def test_page_served(client):
     r = client.get("/")
     assert r.status_code == 200
-    assert "LedgeClose" in r.text and "Sign and release" in r.text
+    assert "LedgeClose" in r.text
     assert "http://" not in r.text and "https://" not in r.text  # no external assets
+    dist = REPO / "web" / "dist"
+    if (dist / "index.html").exists():  # the built React UI: its bundle is served locally and holds the screens
+        import re
+        srcs = re.findall(r'(?:src|href)="(/assets/[^"]+)"', r.text)
+        assert any(s.endswith(".js") for s in srcs) and any(s.endswith(".css") for s in srcs)
+        bodies = {s: client.get(s) for s in srcs}
+        assert all(b.status_code == 200 for b in bodies.values())
+        js = "".join(b.text for s, b in bodies.items() if s.endswith(".js"))
+        assert "Sign and release" in js and "/api/signoff" in js
+        css = "".join(b.text for s, b in bodies.items() if s.endswith(".css"))
+        assert "url(http" not in css and "@import url(" not in css  # fonts bundled, nothing fetched at run time
+    else:
+        assert "Sign and release" in r.text
+
+
+def test_breakdown(client):
+    s = client.get("/api/summary").json()
+    b = client.get("/api/breakdown").json()
+    cos = b["by_company"]
+    assert cos and all({"company_id", "state_code", "pay", "hold", "ask", "paid_amount", "held_amount"} <= c.keys() for c in cos)
+    assert sum(c["pay"] for c in cos) == s["paid"]
+    assert sum(c["hold"] for c in cos) == s["held"]
+    assert sum(c["ask"] for c in cos) == s["asked"]
+    assert abs(sum(c["paid_amount"] for c in cos) - s["paid_amount"]) < 1.0
+    assert all(len(c["state_code"]) == 2 for c in cos if c["company_id"] != "unknown")
+    reasons = b["holds_by_reason"]
+    assert reasons and all(r["count"] > 0 and r["amount"] >= 0 for r in reasons)
+    assert max(r["count"] for r in reasons) <= s["held"]
+    assert "needs_signoff_amount" not in {r["code"] for r in reasons}
+    st = b["by_state"]
+    assert sum(x["exceptions"] for x in st) + sum(c["hold"] + c["ask"] for c in cos if not c["state_code"]) == s["held"] + s["asked"]
+    assert sorted(i for x in st for i in x["companies"]) == sorted(c["company_id"] for c in cos if c["state_code"])
+
+
+def test_intercompany_graph(client):
+    s = client.get("/api/summary").json()
+    g = client.get("/api/intercompany").json()
+    ids = {n["id"] for n in g["nodes"]}
+    assert g["edges"] and all(e["source"] in ids and e["target"] in ids for e in g["edges"])
+    assert {e["status"] for e in g["edges"]} <= {"matched", "mismatch", "one_sided"}
+    assert sum(1 for e in g["edges"] if e["status"] == "matched") == g["eliminations"] == s["ic_eliminations"]
+    assert g["balanced"] is s["ic_balanced"]
+    assert g["totals"]["debit_paise"] == g["totals"]["credit_paise"]
+    assert abs(g["eliminations_total"] - s["ic_eliminations_total"]) < 0.01
+    assert len(g["exceptions"]) == s["ic_exceptions"]
 
 
 def test_summary(client):
@@ -181,6 +226,12 @@ def test_signoff_pays_only_through_guard(client):
     rec = json.loads(log[-1])
     assert rec["signer"] == "Controller A" and rec["invoice_ids"] == [ask] and rec["at"]
     assert client.get("/api/summary").json()["wrong_payments"] == 0
+
+
+def test_datasets_lists_only_folders_under_data(client):
+    ds = client.get("/api/datasets").json()
+    assert isinstance(ds, list)
+    assert all(d["data_dir"].startswith("data/") and d["invoices"] >= 0 for d in ds)
 
 
 @pytest.mark.parametrize("bad", ["/etc", "../", "../../etc", "/tmp", "data/../ledgeclose", "data", "", "standin/../../..", "does-not-exist"])

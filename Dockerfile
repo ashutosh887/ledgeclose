@@ -22,6 +22,7 @@ COPY ledgeclose/ ledgeclose/
 COPY policies/ policies/
 COPY scripts/ scripts/
 COPY eval/ eval/
+COPY web/dist/ web/dist/
 RUN uv sync --frozen --no-dev
 
 # synthetic stand-in set (ours), deterministic for the default seed

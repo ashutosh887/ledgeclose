@@ -24,6 +24,7 @@ from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import guard, pipeline
@@ -35,6 +36,7 @@ except Exception:  # model layer optional
 
 REPO = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
+WEB_DIST = REPO / "web" / "dist"  # built React UI; the single static page is the fallback
 SIGNOFF_CODE = "needs_signoff_amount"
 _lock = threading.Lock()
 
@@ -255,7 +257,12 @@ def build_summary() -> dict:
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html", media_type="text/html")
+    built = WEB_DIST / "index.html"
+    return FileResponse(built if built.exists() else STATIC / "index.html", media_type="text/html")
+
+
+# mounted unconditionally so a build made after start is served; missing files are 404
+app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets", check_dir=False), name="assets")
 
 
 @app.get("/api/summary")
@@ -286,6 +293,118 @@ def api_exceptions(code: str | None = None, company: str | None = None) -> dict:
     ic = _read_json(run_dir() / "intercompany.json", {}) or {}
     return {"holds": holds, "signoff_queue": queue, "ic_exceptions": ic.get("exceptions", []),
             "codes": codes, "companies": companies}
+
+
+# ---------------------------------------------------------------- read-only views for the charts
+def _companies(data: Path) -> dict[str, dict]:
+    df = _read_csv(data / "companies.csv")
+    out: dict[str, dict] = {}
+    for r in df.to_dict("records") if len(df) else []:
+        cid = str(r.get("company_id", "")).strip().upper()
+        if cid:
+            st = str(r.get("state_code", "")).strip()
+            out[cid] = {"company_id": cid, "name": str(r.get("name", "")).strip(),
+                        "state_code": st.zfill(2) if st.isdigit() else st}
+    return out
+
+
+def _amount(s) -> float:
+    """Exception amounts are the invoice's raw text ('INR 6,82,66,967.44', '1,20,000'); unreadable is 0."""
+    t = str(s or "").upper().replace("INR", "").replace("RS.", "").replace("\u20b9", "").replace(",", "").strip()
+    try:
+        return float(t)
+    except ValueError:
+        return 0.0
+
+
+@app.get("/api/breakdown")
+def api_breakdown() -> dict:
+    """Holds by reason code, decisions by company (with GST state code) and by state, from the current run."""
+    m = meta()
+    data = _abs(m["data"])
+    comps = _companies(data)
+    dec = decisions()
+    idx = trace_index(m)
+    ex = _read_csv(run_dir() / "exceptions.csv")
+    exrows = {r["invoice_id"]: r for r in ex.to_dict("records")} if len(ex) else {}
+
+    by_code: dict[str, dict] = {}
+    by_co: dict[str, dict] = {}
+
+    def co(cid: str) -> dict:
+        key = cid if cid in comps else "unknown"
+        if key not in by_co:
+            c = comps.get(key, {"company_id": "unknown", "name": "Unreadable company id", "state_code": ""})
+            by_co[key] = {**c, "invoices": 0, "pay": 0, "hold": 0, "ask": 0,
+                          "paid_amount": 0.0, "held_amount": 0.0, "ask_amount": 0.0}
+        return by_co[key]
+
+    for r in dec.to_dict("records") if len(dec) else []:
+        iid, d = r["invoice_id"], r["decision"]
+        g = next((s for s in idx.get(iid, []) if s["step"] == "guard"), None)
+        x = exrows.get(iid, {})
+        cid = str((g or {}).get("inputs", {}).get("company_id") or x.get("company_id") or "").strip().upper()
+        amt = float((g or {}).get("inputs", {}).get("amount") or 0) or _amount(x.get("amount"))
+        c = co(cid)
+        c["invoices"] += 1
+        if d in ("pay", "hold", "ask"):
+            c[d] += 1
+        if d == "pay":
+            c["paid_amount"] += _num(r.get("pay_amount"))
+        elif d == "hold":
+            c["held_amount"] += amt
+            for code in dict.fromkeys(k for k in str(r.get("reasons", "")).split("|") if k):
+                b = by_code.setdefault(code, {"code": code, "count": 0, "amount": 0.0})
+                b["count"] += 1
+                b["amount"] += amt
+        elif d == "ask":
+            c["ask_amount"] += amt
+
+    companies = sorted(by_co.values(), key=lambda c: c["company_id"])
+    for c in companies:
+        for k in ("paid_amount", "held_amount", "ask_amount"):
+            c[k] = round(c[k], 2)
+    states: dict[str, dict] = {}
+    for c in companies:
+        if not c["state_code"]:
+            continue
+        s = states.setdefault(c["state_code"], {"state_code": c["state_code"], "companies": [], "invoices": 0,
+                                                "exceptions": 0, "held": 0, "ask": 0, "held_amount": 0.0, "paid_amount": 0.0})
+        s["companies"].append(c["company_id"])
+        s["invoices"] += c["invoices"]
+        s["held"] += c["hold"]
+        s["ask"] += c["ask"]
+        s["exceptions"] += c["hold"] + c["ask"]
+        s["held_amount"] = round(s["held_amount"] + c["held_amount"], 2)
+        s["paid_amount"] = round(s["paid_amount"] + c["paid_amount"], 2)
+    reasons = sorted(({**b, "amount": round(b["amount"], 2)} for b in by_code.values()), key=lambda b: (-b["count"], b["code"]))
+    return {"run_id": m["run_id"], "holds_by_reason": reasons, "by_company": companies,
+            "by_state": sorted(states.values(), key=lambda s: s["state_code"])}
+
+
+@app.get("/api/intercompany")
+def api_intercompany() -> dict:
+    """Companies as nodes, intercompany refs as edges (matched, mismatch, one_sided), and the elimination totals."""
+    m = meta()
+    comps = _companies(_abs(m["data"]))
+    ic = _read_json(run_dir() / "intercompany.json", {}) or {}
+    edges = []
+    for p in ic.get("pairs", []):
+        rec, pay = p.get("receivable"), p.get("payable")
+        edges.append({"ref": p.get("ref"), "source": p.get("creditor"), "target": p.get("debtor"),
+                      "receivable": rec, "payable": pay, "diff": p.get("diff"), "status": p.get("status"),
+                      "amount": round(max(float(rec or 0), float(pay or 0)), 2)})
+    ids = sorted({c for e in edges for c in (e["source"], e["target"]) if c} | set(comps))
+    nodes = [{"id": i, "name": comps.get(i, {}).get("name", ""), "state_code": comps.get(i, {}).get("state_code", ""),
+              "degree": sum(1 for e in edges if i in (e["source"], e["target"]))} for i in ids]
+    totals = ic.get("totals") or {}
+    elim_paise = sum(int(e.get("amount_paise", 0)) for e in ic.get("eliminations", []))
+    return {"run_id": m["run_id"], "nodes": nodes, "edges": edges, "exceptions": ic.get("exceptions", []),
+            "counts": ic.get("counts", {}), "balanced": bool(ic.get("balanced")),
+            "totals": {"debit": round(int(totals.get("debit_paise", 0)) / 100, 2),
+                       "credit": round(int(totals.get("credit_paise", 0)) / 100, 2),
+                       "debit_paise": int(totals.get("debit_paise", 0)), "credit_paise": int(totals.get("credit_paise", 0))},
+            "eliminations": len(ic.get("eliminations", [])), "eliminations_total": round(elim_paise / 100, 2)}
 
 
 # ---------------------------------------------------------------- trace
@@ -429,6 +548,23 @@ def api_force(body: Force) -> dict:
 
 
 # ---------------------------------------------------------------- re-run on another folder
+@app.get("/api/datasets")
+def api_datasets() -> list[dict]:
+    """Folders under data/ the run screen may pick: each must hold an invoices.csv."""
+    root = REPO / "data"
+    out = []
+    if root.is_dir():
+        for d in sorted(root.iterdir()):
+            try:
+                resolve_data_dir(d.name)
+            except ValueError:
+                continue
+            inv = d / "invoices.csv"
+            rows = max(0, sum(1 for _ in open(inv, errors="replace")) - 1)
+            out.append({"data_dir": label(d), "invoices": rows, "labelled": (d / "labels.csv").exists()})
+    return out
+
+
 class RunReq(BaseModel):
     data_dir: str = Field(min_length=1, max_length=400)
 

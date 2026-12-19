@@ -1,0 +1,171 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Fonts are bundled (woff2 only) so the page works with no network. */
+@font-face { font-family: "Plex Sans"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: "Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --color-pay: var(--pay);
+    --color-hold: var(--hold);
+    --color-ask: var(--ask);
+    --color-deny: var(--deny);
+    --color-process: var(--process);
+    --color-rail: var(--rail);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+    /* Ledger paper, ink and four decision colours. */
+    --background: #f4f6f5;
+    --foreground: #18211d;
+    --card: #ffffff;
+    --card-foreground: #18211d;
+    --popover: #ffffff;
+    --popover-foreground: #18211d;
+    --primary: #1d5a46;
+    --primary-foreground: #f4faf7;
+    --secondary: #e9eeeb;
+    --secondary-foreground: #18211d;
+    --muted: #eef1ef;
+    --muted-foreground: #5b6863;
+    --accent: #e6ede9;
+    --accent-foreground: #18211d;
+    --destructive: #b42318;
+    --border: #dbe1dd;
+    --input: #cfd7d2;
+    --ring: #1d5a46;
+    --pay: #1f7a58;
+    --hold: #b4651c;
+    --ask: #3d4fa6;
+    --deny: #b42318;
+    --process: #66736d;
+    --rail: #eaeeec;
+    --chart-1: #1f7a58;
+    --chart-2: #b4651c;
+    --chart-3: #3d4fa6;
+    --chart-4: #b42318;
+    --chart-5: #66736d;
+    --radius: 0.375rem;
+    --sidebar: #eaeeec;
+    --sidebar-foreground: #18211d;
+    --sidebar-primary: #1d5a46;
+    --sidebar-primary-foreground: #f4faf7;
+    --sidebar-accent: #dde4e0;
+    --sidebar-accent-foreground: #18211d;
+    --sidebar-border: #d3dad6;
+    --sidebar-ring: #1d5a46;
+}
+
+.dark {
+    --background: #0f1513;
+    --foreground: #e3e9e6;
+    --card: #151d1a;
+    --card-foreground: #e3e9e6;
+    --popover: #18211d;
+    --popover-foreground: #e3e9e6;
+    --primary: #6cc4a0;
+    --primary-foreground: #0c1512;
+    --secondary: #1d2723;
+    --secondary-foreground: #e3e9e6;
+    --muted: #1a2420;
+    --muted-foreground: #93a19b;
+    --accent: #1f2a26;
+    --accent-foreground: #e3e9e6;
+    --destructive: #f07167;
+    --border: #25302b;
+    --input: #2e3a35;
+    --ring: #6cc4a0;
+    --pay: #5cbf95;
+    --hold: #e19a52;
+    --ask: #8d9cf0;
+    --deny: #f07167;
+    --process: #8f9c96;
+    --rail: #121916;
+    --chart-1: #5cbf95;
+    --chart-2: #e19a52;
+    --chart-3: #8d9cf0;
+    --chart-4: #f07167;
+    --chart-5: #8f9c96;
+    --sidebar: #121916;
+    --sidebar-foreground: #e3e9e6;
+    --sidebar-primary: #6cc4a0;
+    --sidebar-primary-foreground: #0c1512;
+    --sidebar-accent: #1d2723;
+    --sidebar-accent-foreground: #e3e9e6;
+    --sidebar-border: #25302b;
+    --sidebar-ring: #6cc4a0;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    }
+  body { font-feature-settings: "ss02" 0; }
+}
+
+@layer utilities {
+  .num { font-variant-numeric: tabular-nums lining-nums; }
+  .id { font-family: var(--font-mono); font-size: 0.92em; letter-spacing: -0.01em; }
+  /* the accountant's total: single rule above, double rule below */
+  .ledger-total { border-top: 1px solid color-mix(in oklab, currentColor 55%, transparent); border-bottom: 3px double currentColor; padding: 2px 0 3px; }
+}
