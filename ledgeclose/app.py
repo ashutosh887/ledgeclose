@@ -306,11 +306,19 @@ def api_exceptions(code: str | None = None, company: str | None = None) -> dict:
     ex = _read_csv(run_dir() / "exceptions.csv")
     dec = decisions()
     rows = ex.to_dict("records") if len(ex) else []
-    holds = [r for r in rows if r["codes"] != SIGNOFF_CODE]
-    asks_by_id = {r["invoice_id"]: r for r in rows if r["codes"] == SIGNOFF_CODE}
+    # Split by the run's decision, not by code text: an invoice sent to sign-off for a risk reason
+    # (recent bank change, split-invoice pattern) carries other codes but is not a hold.
     ask_ids = list(dec[dec.decision == "ask"].invoice_id) if len(dec) else []
+    ask_set = set(ask_ids)
+    if len(dec):
+        hold_set = set(dec[dec.decision == "hold"].invoice_id)
+        holds = [r for r in rows if r["invoice_id"] in hold_set]
+    else:
+        holds = [r for r in rows if r["codes"] != SIGNOFF_CODE]
+    asks_by_id = {r["invoice_id"]: r for r in rows if r["invoice_id"] in ask_set}
     queue = [{"invoice_id": i, "company_id": asks_by_id.get(i, {}).get("company_id", ""),
               "vendor_id": asks_by_id.get(i, {}).get("vendor_id", ""), "amount": asks_by_id.get(i, {}).get("amount", ""),
+              "codes": asks_by_id.get(i, {}).get("codes", SIGNOFF_CODE),
               "explanation": asks_by_id.get(i, {}).get("explanation", "")} for i in ask_ids]
     codes = sorted({c for r in holds for c in r["codes"].split("|") if c})
     companies = sorted({r["company_id"] for r in holds + queue if r["company_id"]})

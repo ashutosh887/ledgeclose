@@ -163,6 +163,10 @@ def test_exceptions_and_filters(client):
     ex = client.get("/api/exceptions").json()
     assert ex["holds"] and ex["signoff_queue"]
     assert all(h["codes"] != "needs_signoff_amount" for h in ex["holds"])
+    # The lists follow the run's decisions: the screens and the summary count the same invoices.
+    s = client.get("/api/summary").json()
+    assert len(ex["holds"]) == s["held"] and len(ex["signoff_queue"]) == s["asked"]
+    assert all(q["company_id"] and q["amount"] != "" for q in ex["signoff_queue"])
     code = ex["codes"][0]
     f = client.get(f"/api/exceptions?code={code}").json()
     assert f["holds"] and all(code in h["codes"].split("|") for h in f["holds"])
