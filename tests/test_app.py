@@ -297,3 +297,16 @@ def test_seed_serves_without_a_run(tmp_path, monkeypatch):
 def test_help_page_renders_the_one_pager(client):
     r = client.get("/help")
     assert r.status_code == 200 and "LedgeClose in one page" in r.text and "<table>" in r.text
+
+
+def test_boot_returns_every_first_load_payload(client):
+    b = client.get("/api/boot").json()
+    for k in ("summary", "exceptions", "breakdown", "intercompany"):
+        assert b[k] == client.get(f"/api/{k}").json()
+    assert "cash" in b
+
+
+def test_warm_leaf_and_fanout_off_lambda(client, monkeypatch):
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    from ledgeclose import app as appmod
+    assert appmod._warm_fanout("x", 8) == 0

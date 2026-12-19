@@ -125,6 +125,9 @@ if [ -n "${LEDGECLOSE_NOTIFY_EMAIL:-}" ]; then
   fi
 fi
 export LEDGECLOSE_TOKEN_TABLE="${LEDGECLOSE_TOKEN_TABLE:-}"
+# warm fan-out: the warm event invokes the function in parallel so several instances stay warm
+render "$HERE/iam/self-invoke-policy.json" > "$TMP/selfinvoke.json"
+aws iam put-role-policy --role-name "$ROLE" --policy-name "${RESOURCE_PREFIX}-warm-fanout" --policy-document "file://$TMP/selfinvoke.json"
 ROLE_ARN="$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)"
 if [ "$NEW_ROLE" = 1 ]; then log "waiting 15 s for the new role to propagate"; sleep 15; fi
 
@@ -157,14 +160,14 @@ if aws lambda get-function --function-name "$FUNCTION_NAME" >/dev/null 2>&1; the
   aws lambda update-function-code --function-name "$FUNCTION_NAME" --image-uri "$IMAGE_URI" >/dev/null
   wait_ready
   aws lambda update-function-configuration --function-name "$FUNCTION_NAME" --role "$ROLE_ARN" \
-    --memory-size 2048 --timeout 300 --ephemeral-storage Size=2048 \
+    --memory-size 4096 --timeout 300 --ephemeral-storage Size=2048 \
     --environment "file://$TMP/env.json" >/dev/null
 else
   log "creating function"
   for i in 1 2 3; do  # a brand-new role can take a little longer to be assumable by Lambda
     if aws lambda create-function --function-name "$FUNCTION_NAME" --package-type Image \
         --code "ImageUri=${IMAGE_URI}" --role "$ROLE_ARN" --architectures x86_64 \
-        --memory-size 2048 --timeout 300 --ephemeral-storage Size=2048 \
+        --memory-size 4096 --timeout 300 --ephemeral-storage Size=2048 \
         --environment "file://$TMP/env.json" --tags "$TAGS" >/dev/null; then break; fi
     [ "$i" = 3 ] && die "create-function failed"
     log "retrying create-function in 15 s"; sleep 15

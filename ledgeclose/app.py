@@ -1080,6 +1080,47 @@ def api_vendor_draft_preview(invoice_id: str) -> dict:
     return {**r, "invoice_id": invoice_id, "sent_to_vendor": False}
 
 
+def _warm_fanout(auth: str | None, n: int) -> int:
+    """A page load sends about ten requests at once and a Lambda instance serves one at a time, so one warm
+    instance is not enough. Invoke this function n-1 times in parallel with a leaf warm event; each holds its
+    instance for 1.5 s, so n instances stay warm. Only on Lambda; returns how many leaf calls succeeded."""
+    name = os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+    if not name or n <= 1:
+        return 0
+    import boto3
+    from concurrent.futures import ThreadPoolExecutor
+    client = boto3.client("lambda", region_name=os.environ.get("AWS_REGION", "us-east-1"))
+    payload = json.dumps({"action": "warm", "leaf": True, "auth": auth or ""}).encode()
+
+    def one(_):
+        try:
+            r = client.invoke(FunctionName=name, InvocationType="RequestResponse", Payload=payload)
+            return 1 if r.get("StatusCode") == 200 and not r.get("FunctionError") else 0
+        except Exception:
+            return 0
+    with ThreadPoolExecutor(max_workers=n - 1) as ex:
+        return sum(ex.map(one, range(n - 1)))
+
+
+@app.get("/api/boot")
+def api_boot() -> dict:
+    """Everything a page needs on first load in one request (one Lambda instance instead of five)."""
+    out: dict = {}
+    for key, fn in (("summary", api_summary), ("exceptions", lambda: api_exceptions()), ("breakdown", api_breakdown),
+                    ("intercompany", api_intercompany)):
+        try:
+            out[key] = fn()
+        except HTTPException as e:
+            out[key] = None
+            out.setdefault("errors", {})[key] = {"status": e.status_code, "detail": str(e.detail)}
+    try:
+        out["cash"] = api_cash_summary()
+    except HTTPException as e:
+        out["cash"] = None
+        out.setdefault("errors", {})["cash"] = {"status": e.status_code, "detail": str(e.detail)}
+    return out
+
+
 @app.post("/events")
 async def events(request: Request) -> dict:
     """Non-HTTP Lambda events (EventBridge Scheduler) arrive here via the Lambda Web Adapter pass-through path.
@@ -1097,15 +1138,24 @@ async def events(request: Request) -> dict:
     import hmac as _hmac
     if want and not _hmac.compare_digest(str((ev or {}).get("auth", "")), want):
         raise HTTPException(403, "event not signed")
+    if action == "warm" and ev.get("leaf"):
+        # one of the parallel warm calls: hold this instance busy briefly so the others land on new instances
+        time.sleep(1.5)
+        try:
+            api_summary()
+        except HTTPException:
+            pass
+        return {"action": "warm", "leaf": True}
     if action == "warm":
         t0 = time.perf_counter()
+        fan = _warm_fanout(want, int(os.environ.get("LEDGECLOSE_WARM_INSTANCES", "8")))
         try:  # fill the read cache so the next page boot is served from memory
             s = api_summary()
             ok = {"run_id": s.get("run_id")}
         except HTTPException:
             ok = {"run_id": None}
-        print(json.dumps({"event": "warm", **ok, "ms": round(1000 * (time.perf_counter() - t0), 1)}), flush=True)
-        return {"action": "warm", **ok, "ms": round(1000 * (time.perf_counter() - t0), 1)}
+        print(json.dumps({"event": "warm", **ok, "instances": fan, "ms": round(1000 * (time.perf_counter() - t0), 1)}), flush=True)
+        return {"action": "warm", **ok, "instances": fan, "ms": round(1000 * (time.perf_counter() - t0), 1)}
     t0 = time.perf_counter()
     m = run_pipeline(default_data())
     mail = send_close_report() if notify.recipient() or notify.offline() else {"status": "not_configured"}
