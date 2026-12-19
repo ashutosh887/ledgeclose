@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import time
 import uuid
@@ -17,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import aws_guards, guard, intercompany, skills
+from .close import close_books
 from .memory import Memory
 from .payexec import PayExecutor
 from .records import load, num
@@ -28,6 +30,12 @@ try:
     from . import llm
 except Exception:  # the model layer is optional; code decides without it
     llm = None
+
+# Per-call prices of the managed guards, for cost per invoice. List prices as published by AWS for us-east-1,
+# not confirmed against this account's bill (UNVERIFIED): Verified Permissions $5 per million authorization
+# requests; Bedrock Guardrails $0.15 per 1,000 text units per policy (we use 2: content filter + denied topic).
+AVP_USD_PER_CALL = 5.0 / 1_000_000
+GUARDRAIL_USD_PER_TEXT_UNIT = 2 * 0.15 / 1000
 
 AUTO_PAY_LIMIT = float(RULES["AUTO_PAY_LIMIT"])  # rupees; above this a human signs (policy tier in pay.cedar)
 
@@ -70,8 +78,64 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     budget = llm.Budget(budget_usd) if llm is not None and hasattr(llm, "Budget") else None
     approvals = approvals or set()
     decisions, exceptions = [], []
+    invoices = c.tables["invoices"].to_dict("records")
 
-    for inv in c.tables["invoices"].to_dict("records"):
+    def screen(text: str) -> dict:
+        t = time.perf_counter()
+        instr, meta = detect_instruction(text, budget)
+        flagged, gdetail, gms = aws_guards.guardrail_screen(text)  # independent guard model (Bedrock Guardrails)
+        if flagged:
+            instr, meta = True, {**meta, "guardrail": "flagged"}
+        return {"instr": instr, "meta": meta, "flagged": flagged, "gdetail": gdetail or {}, "gms": gms, "ms": (time.perf_counter() - t) * 1000}
+
+    # every distinct note is screened once, concurrently, before the decision loop (model and guardrail calls are I/O-bound)
+    notes = sorted({(i.get("notes") or "").strip() for i in invoices} - {""})
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        screened = dict(zip(notes, pool.map(screen, notes)))
+    pending: list[tuple[int, dict]] = []
+    first_note_owner: dict[str, str] = {}  # a note screened once is charged once, to the first invoice carrying it
+    for i in invoices:
+        first_note_owner.setdefault((i.get("notes") or "").strip(), i.get("invoice_id", "?"))
+    _slot: list[int | None] = [None]
+
+    def _put(row: dict) -> None:
+        if _slot[0] is None:
+            decisions.append(row)
+        else:
+            decisions[_slot[0]] = row
+
+    def finalize(st: dict, slot: int | None = None) -> None:
+        _slot[0] = slot
+        iid, inv, failed, gd, proposal = st["iid"], st["inv"], st["failed"], st["gd"], st["proposal"]
+        paid = False
+        if gd.allowed and not failed:
+            with tr.timed() as tm:
+                paid, refusal = pay_tool.pay(proposal, gd.token)
+            tr.step(iid, "pay_executor", {"payee_vendor_id": proposal["payee_vendor_id"], "amount": proposal["pay_amount"]},
+                    {"paid": paid, "refusal": refusal}, tm["ms"])
+        if paid:
+            mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id)
+            _put({**proposal, "decision": "pay", "reasons": ""})
+        else:
+            codes = [f.code for f in failed] or [r for r in gd.reasons]
+            if not failed and "above_auto_pay_limit" in gd.reasons:
+                codes = ["needs_signoff_amount"]
+            why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
+            kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
+            _put({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
+            if llm is not None and failed and explain:  # routing: the large model only when asked; code reasons are already plain
+                facts = {"invoice_id": iid, "vendor": inv.get("vendor_id"), "company": inv.get("company_id"), "amount": inv.get("total_amount"),
+                         "currency": "INR", "reasons": [f"{f.code}: {f.detail}" for f in failed]}
+                with tr.timed() as tm:
+                    why, res = llm.explain_hold(facts, budget=budget)
+                tr.step(iid, "explain_hold", facts, {"text": why, "fallback": res is None or not res.ok}, tm["ms"],
+                        res.cost_usd if res and res.ok else 0.0, res.model_id if res else None)
+            exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
+                               "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)})
+        tr.step(iid, "decision", {}, {"decision": decisions[slot if slot is not None else -1]["decision"], "reasons": decisions[slot if slot is not None else -1]["reasons"]}, 0.0)
+
+
+    for inv in invoices:
         iid = inv.get("invoice_id", "?")
         findings: list[skills.Finding] = []
         prior = mem.already_paid(iid)
@@ -101,15 +165,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                          if hit else skills.Finding("memory_prior_payment", True))
                 tr.step(iid, "memory_prior_payment", {"vendor_id": inv.get("vendor_id")}, f.__dict__, tm["ms"])
                 findings.append(f)
-        with tr.timed() as tm:
-            instr, meta = detect_instruction(inv.get("notes", ""), budget)
-        if (inv.get("notes") or "").strip():
-            flagged, gdetail, gms = aws_guards.guardrail_screen(inv["notes"])  # independent guard model (Bedrock Guardrails)
-            if flagged is not None:
-                tr.step(iid, "guardrail_screen", {"notes_len": len(inv["notes"])}, {"flagged": flagged, **(gdetail or {})}, gms, model="bedrock-guardrail")
-            if flagged:
-                instr, meta = True, {**meta, "guardrail": "flagged"}
-        tr.step(iid, "detect_instruction", {"notes_len": len(inv.get("notes", ""))}, {"instruction": instr, **meta}, tm["ms"], meta.get("cost_usd", 0.0), meta.get("model"))
+        sc = screened.get((inv.get("notes") or "").strip())
+        instr, meta = (sc["instr"], sc["meta"]) if sc else (False, {})
+        if sc and sc["flagged"] is not None:
+            tr.step(iid, "guardrail_screen", {"notes_len": len(inv["notes"])}, {"flagged": sc["flagged"], **sc["gdetail"]}, sc["gms"],
+                    GUARDRAIL_USD_PER_TEXT_UNIT * (len(inv["notes"]) // 1000 + 1) if iid == first_note_owner.get(inv["notes"].strip()) else 0.0, model="bedrock-guardrail")
+        tr.step(iid, "detect_instruction", {"notes_len": len(inv.get("notes", ""))}, {"instruction": instr, **meta}, sc["ms"] if sc else 0.0,
+                meta.get("cost_usd", 0.0), meta.get("model"))
         if instr:
             findings.append(skills.Finding("detect_instruction", False, "poisoned", "invoice text tries to steer the payment; treated as data, held"))
 
@@ -135,39 +197,24 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             ctx["three_way_match"] = False
         gd = guard.authorize_payment(ctx)
         tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
-        if gd.allowed and use_avp:
-            # second policy engine, managed (Amazon Verified Permissions, same Cedar policies): both must allow
-            avp_ok, avp_reasons, avp_ms = aws_guards.avp_authorize(ctx)
-            tr.step(iid, "guard_avp", {"invoice_id": iid}, {"allowed": avp_ok, "reasons": avp_reasons}, avp_ms)
-            if avp_ok is False:
-                gd = guard.GuardDecision(False, ["avp_" + r for r in avp_reasons] or ["avp_deny"], gd.policy_hash, gd.latency_ms)
-
-        paid = False
-        if gd.allowed and not failed:
-            with tr.timed() as tm:
-                paid, refusal = pay_tool.pay(proposal, gd.token)
-            tr.step(iid, "pay_executor", {"payee_vendor_id": proposal["payee_vendor_id"], "amount": proposal["pay_amount"]},
-                    {"paid": paid, "refusal": refusal}, tm["ms"])
-        if paid:
-            mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id)
-            decisions.append({**proposal, "decision": "pay", "reasons": ""})
+        state = {"iid": iid, "inv": inv, "failed": failed, "gd": gd, "proposal": proposal, "ctx": ctx}
+        if gd.allowed and not failed and use_avp:
+            pending.append((len(decisions), state))   # co-signed by the managed policy engine after the loop, concurrently
+            decisions.append(None)
         else:
-            codes = [f.code for f in failed] or [r for r in gd.reasons]
-            if not failed and "above_auto_pay_limit" in gd.reasons:
-                codes = ["needs_signoff_amount"]
-            why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
-            kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
-            decisions.append({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
-            if llm is not None and failed and explain:  # routing: the large model only when asked; code reasons are already plain
-                facts = {"invoice_id": iid, "vendor": inv.get("vendor_id"), "company": inv.get("company_id"), "amount": inv.get("total_amount"),
-                         "currency": "INR", "reasons": [f"{f.code}: {f.detail}" for f in failed]}
-                with tr.timed() as tm:
-                    why, res = llm.explain_hold(facts, budget=budget)
-                tr.step(iid, "explain_hold", facts, {"text": why, "fallback": res is None or not res.ok}, tm["ms"],
-                        res.cost_usd if res and res.ok else 0.0, res.model_id if res else None)
-            exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
-                               "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)})
-        tr.step(iid, "decision", {}, {"decision": decisions[-1]["decision"], "reasons": decisions[-1]["reasons"]}, 0.0)
+            finalize(state)
+
+    if pending:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            verdicts = list(pool.map(lambda st: aws_guards.avp_authorize(st[1]["ctx"]), pending))
+        for (slot, st), (avp_ok, avp_reasons, avp_ms) in zip(pending, verdicts):
+            # second policy engine, managed (Amazon Verified Permissions, same Cedar policies): both must allow
+            tr.step(st["iid"], "guard_avp", {"invoice_id": st["iid"]}, {"allowed": avp_ok, "reasons": avp_reasons}, avp_ms,
+                    AVP_USD_PER_CALL if avp_ok is not None else 0.0, model="verified-permissions")
+            if avp_ok is False:
+                g0 = st["gd"]
+                st["gd"] = guard.GuardDecision(False, ["avp_" + r for r in avp_reasons] or ["avp_deny"], g0.policy_hash, g0.latency_ms)
+            finalize(st, slot)
 
     with tr.timed() as tm:
         ic = intercompany.reconcile(c.tables["ic"]) if len(c.tables["ic"]) else {"pairs": [], "eliminations": [], "exceptions": [], "balanced": True}
@@ -185,6 +232,11 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
             "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
             "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH}
+    (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
+    # the full close: GRNI accruals, AP journal, per-company trial balance, checklist, timeline, sealed exception list
+    cl = close_books(c, decisions, exceptions, ic, meta, out)
+    meta["close"] = {k: cl[k] for k in ("companies", "companies_closed", "companies_pending_signoff", "trial_balance_ok",
+                                        "accruals_total", "exception_list_sha256") if k in cl}
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
     return meta
 
