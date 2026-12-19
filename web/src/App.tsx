@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import {
-  ChevronsUpDown, FileText, Moon, RefreshCw, Search, Sun,
+  ChevronsUpDown, FileText, Info, Moon, RefreshCw, Search, Sun,
 } from "lucide-react"
 import { useRun } from "@/lib/store"
 import { fmtDate, fmtInt } from "@/lib/format"
@@ -156,7 +156,15 @@ function Shell({ route, go }: { route: Route; go: Go }) {
           <NavMenu screen={screen} go={go} counts={counts} />
         </SidebarContent>
         <SidebarFooter>
-          <SidebarMenu><SidebarMenuItem><RunMenu /></SidebarMenuItem></SidebarMenu>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton tooltip="About and approach" render={<a href="#/" />}>
+                <Info />
+                <span>About and approach</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem><RunMenu /></SidebarMenuItem>
+          </SidebarMenu>
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
