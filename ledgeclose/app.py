@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -145,6 +146,52 @@ def trace_index(m: dict | None = None) -> dict[str, list[dict]]:
     return _trace_index(str(p), p.stat().st_mtime)
 
 
+# ---------------------------------------------------------------- read cache
+# The read endpoints are pure functions of the files in the run folder (plus the sign-off log and the
+# cash close folder). Each answer is kept until any of those files changes size or mtime, so a page boot
+# after the first one costs a directory listing, not a CSV parse and an eval.
+_READ_CACHE: dict[tuple, object] = {}
+_READ_CACHE_MAX = 64
+
+
+def _stamp(*dirs_or_files: Path) -> tuple:
+    out = []
+    for p in dirs_or_files:
+        try:
+            if p.is_dir():
+                for f in sorted(p.iterdir()):
+                    if f.is_file():
+                        st = f.stat()
+                        out.append((f.name, st.st_mtime_ns, st.st_size))
+            elif p.exists():
+                st = p.stat()
+                out.append((str(p), st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append((str(p), None))
+    return tuple(out)
+
+
+def run_stamp() -> tuple:
+    """What a run-derived answer depends on: the run folder's files, the trace, the sign-off log and env."""
+    m = _read_json(run_dir() / "run_meta.json") or {}
+    files = [run_dir(), signoff_log()]
+    if m.get("trace"):
+        files.append(_trace_path(m))
+    return (str(run_dir()), os.environ.get("LEDGECLOSE_OFFLINE", ""), _stamp(*files))
+
+
+def cached_read(name: str, stamp: tuple, build, *args):
+    key = (name, stamp, args)
+    hit = _READ_CACHE.get(key)
+    if hit is not None:
+        return hit
+    val = build(*args)
+    if len(_READ_CACHE) >= _READ_CACHE_MAX:
+        _READ_CACHE.clear()
+    _READ_CACHE[key] = val
+    return val
+
+
 def decisions() -> pd.DataFrame:
     return _read_csv(run_dir() / "decisions.csv")
 
@@ -222,6 +269,20 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="LedgeClose", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    """Hashed build assets never change under their name; the page itself must be revalidated every time."""
+    resp = await call_next(request)
+    path = request.url.path
+    if resp.status_code == 200:
+        if path.startswith("/assets/"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path in ("/", "/index.html"):
+            resp.headers["Cache-Control"] = "no-cache"
+    return resp
 from .copilot import router as ask_router  # noqa: E402  read-only "Ask the close" copilot
 app.include_router(ask_router)
 
@@ -312,17 +373,23 @@ def index() -> FileResponse:
 
 # mounted unconditionally so a build made after start is served; missing files are 404
 app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets", check_dir=False), name="assets")
+# screenshots for the in-app Help page (web/public/help); GET /help itself stays the one-page HELP.md
+app.mount("/help", StaticFiles(directory=WEB_DIST / "help", check_dir=False), name="help-shots")
 
 
 @app.get("/api/summary")
 def api_summary() -> dict:
-    return build_summary()
+    return cached_read("summary", run_stamp(), build_summary)
 
 
 # ---------------------------------------------------------------- exceptions and queue
 @app.get("/api/exceptions")
 def api_exceptions(code: str | None = None, company: str | None = None) -> dict:
     meta()
+    return cached_read("exceptions", run_stamp(), _exceptions, code, company)
+
+
+def _exceptions(code: str | None, company: str | None) -> dict:
     ex = _read_csv(run_dir() / "exceptions.csv")
     dec = decisions()
     rows = ex.to_dict("records") if len(ex) else []
@@ -377,6 +444,11 @@ def _amount(s) -> float:
 @app.get("/api/breakdown")
 def api_breakdown() -> dict:
     """Holds by reason code, decisions by company (with GST state code) and by state, from the current run."""
+    meta()
+    return cached_read("breakdown", run_stamp(), _breakdown)
+
+
+def _breakdown() -> dict:
     m = meta()
     data = _abs(m["data"])
     comps = _companies(data)
@@ -442,6 +514,11 @@ def api_breakdown() -> dict:
 @app.get("/api/intercompany")
 def api_intercompany() -> dict:
     """Companies as nodes, intercompany refs as edges (matched, mismatch, one_sided), and the elimination totals."""
+    meta()
+    return cached_read("intercompany", run_stamp(), _intercompany)
+
+
+def _intercompany() -> dict:
     m = meta()
     comps = _companies(_abs(m["data"]))
     ic = _read_json(run_dir() / "intercompany.json", {}) or {}
@@ -496,6 +573,42 @@ def api_trace(invoice_id: str) -> dict:
             "exception": exrow[0] if exrow else None, "steps": out,
             "total_latency_ms": round(sum(s["latency_ms"] for s in steps), 3),
             "total_cost_usd": round(sum(s["cost_usd"] for s in steps), 6)}
+
+
+def _step_flagged(s: dict) -> bool:
+    """A step that stopped the invoice: a failed check, a guard deny, a disagreeing verifier, an instruction found."""
+    o = s.get("output") or {}
+    if s["step"] == "guard":
+        return not o.get("allowed")
+    if s["step"] == "verifier":
+        return not o.get("agrees")
+    if s["step"] == "detect_instruction":
+        return bool(o.get("instruction"))
+    return "ok" in o and not o["ok"]
+
+
+@app.get("/api/steps")
+def api_steps() -> dict:
+    """Read-only per-step totals over every invoice's trace in the current run: how many invoices
+    each step saw, how many it flagged, latency and cost. Feeds the Data flow screen."""
+    m = meta()
+    agg: dict[str, dict] = {}
+    for steps in trace_index(m).values():
+        for s in steps:
+            a = agg.setdefault(s["step"], {"step": s["step"], "invoices": 0, "flagged": 0, "latency": [], "cost_usd": 0.0, "model_calls": 0})
+            a["invoices"] += 1
+            a["flagged"] += _step_flagged(s)
+            a["latency"].append(float(s.get("latency_ms") or 0.0))
+            a["cost_usd"] += float(s.get("cost_usd") or 0.0)
+            a["model_calls"] += bool(s.get("model") and (s.get("cost_usd") or 0) > 0)
+    out = []
+    for a in agg.values():
+        lat = sorted(a.pop("latency"))
+        out.append({**a, "cost_usd": round(a["cost_usd"], 6),
+                    "latency_ms_total": round(sum(lat), 3),
+                    "latency_ms_mean": round(sum(lat) / len(lat), 4) if lat else 0.0,
+                    "latency_ms_p95": round(lat[min(len(lat) - 1, int(0.95 * len(lat)))], 4) if lat else 0.0})
+    return {"run_id": m["run_id"], "steps": out}
 
 
 # ---------------------------------------------------------------- explain (large model, on demand)
@@ -581,6 +694,10 @@ def api_cash_summary() -> dict:
     f = cash_dir() / "summary.json"
     if not f.exists():
         raise HTTPException(404, "Cash close has not run yet")
+    return cached_read("cash_summary", (str(cash_dir()), _stamp(f, cash_dir() / "explanations.json")), _cash_summary, f)
+
+
+def _cash_summary(f: Path) -> dict:
     s = json.loads(f.read_text())
     ex = cash_dir() / "explanations.json"
     s["model_calls"] = len(json.loads(ex.read_text())) if ex.exists() else 0
@@ -622,6 +739,32 @@ def api_cash_order(order_id: str) -> dict:
             "explanation": expl or worst.get("detail", ""), "legs": r, "hops": hops}
 
 
+@app.get("/api/cash/recon-sources")
+def api_cash_recon_sources() -> dict:
+    """Every source that orders are reconciled against, with expected / received totals and the share matched."""
+    od = _cash_frame("orders.csv")
+    summ = {}
+    sp = cash_dir() / "summary.json"
+    if sp.exists():
+        for x in json.loads(sp.read_text()).get("by_source", []):
+            if x.get("source"):
+                summ[x["source"]] = x
+    out = []
+    for src, g in od.groupby("source"):
+        leg = str(g["leg"].iloc[0]) if "leg" in g else ""
+        kind = "insurance" if str(src).startswith("insurance") else {"gateway": "pg", "cod": "cod", "store": "store"}.get(leg, "store")
+        meta = summ.get(src, {})
+        lst = lambda v: len(v) if isinstance(v, list) else int(v or 0)
+        out.append({"source": src, "kind": kind, "orders": int(len(g)),
+                    "expected": round(float(pd.to_numeric(g.expected, errors="coerce").fillna(0).sum()), 2),
+                    "received": round(float(pd.to_numeric(g.actual, errors="coerce").fillna(0).sum()), 2),
+                    "matched_pct": round(100.0 * float((g.status == "closed").mean()), 2),
+                    "missing_files": lst(meta.get("missing_files")), "late_files": lst(meta.get("late_files")),
+                    "duplicates": int(meta.get("duplicates") or 0)})
+    out.sort(key=lambda x: -x["orders"])
+    return {"sources": out}
+
+
 @app.get("/api/cash/recon")
 def api_cash_recon(source: str, tab: str = "wrong", limit: int = 100, offset: int = 0) -> dict:
     od = _cash_frame("orders.csv")
@@ -632,7 +775,12 @@ def api_cash_recon(source: str, tab: str = "wrong", limit: int = 100, offset: in
     for x in _clean(sel.iloc[offset:offset + min(limit, 500)].to_dict("records")):
         rows.append({"key": x["order_id"], "expected_date": x["day"], "expected": x["expected"], "actual_date": x.get("due_date", ""),
                      "actual": x["actual"], "diff": x["diff"], "status": x["status"], "reason": x["reason"], "ref": x["order_id"], "detail": x["detail"]})
-    return {"source": source, "totals": {k: int((g.status == v).sum()) for k, v in tabmap.items()}, "total": int(len(sel)), "rows": rows}
+    exp = float(pd.to_numeric(g.expected, errors="coerce").fillna(0).sum()) if len(g) else 0.0
+    act = float(pd.to_numeric(g.actual, errors="coerce").fillna(0).sum()) if len(g) else 0.0
+    info = {"expected": round(exp, 2), "received": round(act, 2),
+            "matched_pct": round(100.0 * float((g.status == "closed").mean()), 2) if len(g) else 0.0, "orders": int(len(g))}
+    return {"source": source, "bank": "the bank statement (MT940)", "info": info,
+            "totals": {k: int((g.status == v).sum()) for k, v in tabmap.items()}, "total": int(len(sel)), "rows": rows}
 
 
 @app.post("/api/cash/explain/{order_id}")
@@ -935,18 +1083,29 @@ def api_vendor_draft_preview(invoice_id: str) -> dict:
 @app.post("/events")
 async def events(request: Request) -> dict:
     """Non-HTTP Lambda events (EventBridge Scheduler) arrive here via the Lambda Web Adapter pass-through path.
-    {"action": "nightly-close"} re-runs the close on the default data and emails the report."""
+    {"action": "nightly-close"} re-runs the close on the default data and emails the report.
+    {"action": "warm"} (every 5 minutes) only keeps the container warm: it reads the cached summary
+    and changes nothing."""
     try:
         ev = await request.json()
     except Exception:
         ev = {}
     action = (ev or {}).get("action") or (ev or {}).get("detail", {}).get("action")
-    if action != "nightly-close":
+    if action not in ("nightly-close", "warm"):
         raise HTTPException(400, "unknown event")
     want = notify.event_auth(action)
     import hmac as _hmac
     if want and not _hmac.compare_digest(str((ev or {}).get("auth", "")), want):
         raise HTTPException(403, "event not signed")
+    if action == "warm":
+        t0 = time.perf_counter()
+        try:  # fill the read cache so the next page boot is served from memory
+            s = api_summary()
+            ok = {"run_id": s.get("run_id")}
+        except HTTPException:
+            ok = {"run_id": None}
+        print(json.dumps({"event": "warm", **ok, "ms": round(1000 * (time.perf_counter() - t0), 1)}), flush=True)
+        return {"action": "warm", **ok, "ms": round(1000 * (time.perf_counter() - t0), 1)}
     t0 = time.perf_counter()
     m = run_pipeline(default_data())
     mail = send_close_report() if notify.recipient() or notify.offline() else {"status": "not_configured"}

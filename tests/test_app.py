@@ -183,6 +183,17 @@ def test_trace_has_steps_and_guard(client):
     assert client.get("/api/trace/NOPE-123").status_code == 404
 
 
+def test_steps_aggregate(client):
+    s = client.get("/api/summary").json()
+    r = client.get("/api/steps").json()
+    by = {x["step"]: x for x in r["steps"]}
+    assert r["run_id"] == s["run_id"]
+    assert by["validate_record"]["invoices"] == s["invoices"]
+    assert by["decision"]["invoices"] == s["invoices"] and by["decision"]["flagged"] == 0
+    assert by["guard"]["invoices"] - by["guard"]["flagged"] >= s["paid"]
+    assert all(x["latency_ms_total"] >= 0 and x["cost_usd"] >= 0 and x["flagged"] <= x["invoices"] for x in r["steps"])
+
+
 def test_policy(client):
     p = client.get("/api/policy").json()
     assert "permit_clean_payment" in p["text"] and len(p["policy_hash"]) == 64

@@ -191,6 +191,29 @@ def test_events_nightly_close(client):
     assert r.status_code == 200 and r.json()["email"]["status"] == "offline"
 
 
+def test_events_warm_is_signed_and_changes_nothing(client):
+    from ledgeclose import notify as n
+    before = client.get("/api/summary").json()["run_id"]
+    assert client.post("/events", json={"action": "warm"}).status_code == 403
+    r = client.post("/events", json={"action": "warm", "auth": n.event_auth("warm")})
+    assert r.status_code == 200 and r.json()["action"] == "warm" and r.json()["run_id"] == before
+    assert n.event_auth("warm") != n.event_auth("nightly-close")  # a warm signature cannot start a close
+    assert client.post("/events", json={"action": "nightly-close", "auth": n.event_auth("warm")}).status_code == 403
+    assert client.get("/api/summary").json()["run_id"] == before
+
+
+def test_warm_schedule_spec():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("setup_schedule", REPO / "infra" / "setup_schedule.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    w = mod.warm_spec("p-warm", "arn:fn", "arn:role")
+    assert w["ScheduleExpression"] == "rate(5 minutes)" and w["Target"]["RetryPolicy"]["MaximumRetryAttempts"] == 0
+    body = json.loads(w["Target"]["Input"])
+    assert body["action"] == "warm" and body["auth"]
+    assert mod.names("p")["warm"] == "p-warm"
+
+
 class _FakeDdb:
     """Shared table seen by two instances: a conditional put fails the second time."""
     def __init__(self):

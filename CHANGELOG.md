@@ -3,7 +3,9 @@
 All notable changes, newest first. Times are IST on 2026-12-19, the day the project was built.
 
 ## [Unreleased]
-- Guard mutation testing, a data-flow page, an in-app help page with screenshots, a new visual design and faster page loads.
+- Faster pages: gzip, cached read endpoints keyed on the run files, immutable caching for hashed assets, entry bundle 557 KB to 90 KB, screens prefetched on hover, a 5-minute warm-up schedule for the live service.
+- New visual design: navy ink, condensed figures, ruled figure grids, count-up on key numbers, skeletons while loading.
+- Reconciliations lists every source orders are matched against, with expected, received and share matched (new GET /api/cash/recon-sources).
 
 ## [0.4.0] 13:45 to 13:55: close by email, copilot, audit
 - Email close through Amazon SES: the close report with Approve / Reject links. Each link is single-use across all Lambda instances (DynamoDB conditional write) and still goes through the Cedar guard.

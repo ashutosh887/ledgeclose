@@ -14,6 +14,8 @@ Env:
 Creates (us-east-1):
     IAM role    ${RESOURCE_PREFIX}-scheduler-role    lambda:InvokeFunction on ${RESOURCE_PREFIX}-fn only
     schedule    ${RESOURCE_PREFIX}-nightly-close     cron(0 6 * * ? *) Asia/Kolkata
+    schedule    ${RESOURCE_PREFIX}-warm              rate(5 minutes): a signed {"action": "warm"} event that
+                                                     only reads the cached summary, so page loads skip the cold start
 
 Run:   python infra/setup_schedule.py            (idempotent)
        python infra/setup_schedule.py --teardown
@@ -34,6 +36,7 @@ from ledgeclose import notify  # noqa: E402
 REGION = "us-east-1"
 CRON = "cron(0 6 * * ? *)"
 TZ = "Asia/Kolkata"
+WARM_RATE = "rate(5 minutes)"
 
 
 def _env(name: str, required: bool = False) -> str:
@@ -49,7 +52,8 @@ def _session():
 
 
 def names(prefix: str) -> dict[str, str]:
-    return {"schedule": f"{prefix}-nightly-close", "role": f"{prefix}-scheduler-role", "function": f"{prefix}-fn"}
+    return {"schedule": f"{prefix}-nightly-close", "warm": f"{prefix}-warm", "role": f"{prefix}-scheduler-role",
+            "function": f"{prefix}-fn"}
 
 
 def trust_policy(account: str) -> dict:
@@ -93,27 +97,44 @@ def setup(session, prefix: str, tags: dict) -> dict:
                 FlexibleTimeWindow={"Mode": "OFF"}, Description="LedgeClose nightly close and email report",
                 Target={"Arn": fn_arn, "RoleArn": role_arn, "Input": json.dumps(event()),
                         "RetryPolicy": {"MaximumRetryAttempts": 2, "MaximumEventAgeInSeconds": 3600}})
-    try:
-        sch.get_schedule(Name=n["schedule"])
-        sch.update_schedule(**spec)
-        state = "updated"
-    except sch.exceptions.ResourceNotFoundException:
-        sch.create_schedule(**spec)
-        state = "created"
+    state = _upsert(sch, spec)
+    warm = warm_spec(n["warm"], fn_arn, role_arn)
+    warm_state = _upsert(sch, warm)
     # schedules themselves do not take tags; the schedule group does. Tag the role (done) and report.
     s = sch.get_schedule(Name=n["schedule"])
+    w = sch.get_schedule(Name=n["warm"])
     return {"schedule": n["schedule"], "role": n["role"], "function": n["function"], "state": state,
-            "expression": s["ScheduleExpression"], "timezone": s.get("ScheduleExpressionTimezone"), "enabled": s["State"]}
+            "expression": s["ScheduleExpression"], "timezone": s.get("ScheduleExpressionTimezone"), "enabled": s["State"],
+            "warm": {"schedule": n["warm"], "state": warm_state, "expression": w["ScheduleExpression"], "enabled": w["State"]}}
+
+
+def warm_spec(name: str, fn_arn: str, role_arn: str) -> dict:
+    """Every 5 minutes, a signed warm event: no retries (a missed ping is harmless), short event age."""
+    return dict(Name=name, ScheduleExpression=WARM_RATE, State="ENABLED", FlexibleTimeWindow={"Mode": "OFF"},
+                Description="LedgeClose warm ping: keeps the app function warm, changes nothing",
+                Target={"Arn": fn_arn, "RoleArn": role_arn, "Input": json.dumps(event("warm")),
+                        "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 60}})
+
+
+def _upsert(sch, spec: dict) -> str:
+    try:
+        sch.get_schedule(Name=spec["Name"])
+        sch.update_schedule(**spec)
+        return "updated"
+    except sch.exceptions.ResourceNotFoundException:
+        sch.create_schedule(**spec)
+        return "created"
 
 
 def teardown(session, prefix: str) -> None:
     n = names(prefix)
     iam, sch = session.client("iam"), session.client("scheduler")
-    try:
-        sch.delete_schedule(Name=n["schedule"])
-        print(f"deleted schedule {n['schedule']}")
-    except sch.exceptions.ResourceNotFoundException:
-        pass
+    for key in ("schedule", "warm"):
+        try:
+            sch.delete_schedule(Name=n[key])
+            print(f"deleted schedule {n[key]}")
+        except sch.exceptions.ResourceNotFoundException:
+            pass
     try:
         iam.delete_role_policy(RoleName=n["role"], PolicyName=f"{prefix}-invoke-fn")
     except iam.exceptions.NoSuchEntityException:
