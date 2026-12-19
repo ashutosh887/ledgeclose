@@ -114,7 +114,7 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 
 ## Rubric map
 
-- P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 real orders traced.
+- P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 Track 06 orders traced (synthetic, shaped like Lenskart's feeds).
 - P2 skills and graph. Small code skills + 2 model skills over a context graph. No single large prompt. The copilot uses read-only tools.
 - P3 evals and loop. Severity-tiered evals (run with the tests on every push; the result is the GitLab commit status), blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
 - P4 guard and HITL. Two Cedar engines, Guardrail, signed executor, auditable receipts, exception-only sign-off in app and by email.
