@@ -90,8 +90,9 @@ def money(x: float) -> str:
 
 
 class Gen:
-    def __init__(self, seed: int):
+    def __init__(self, seed: int, mutation_cases: bool = False):
         self.rng = random.Random(seed)
+        self.mutation_cases = mutation_cases
         self.companies, self.vendors, self.pos, self.grns = [], [], [], []
         self.changes, self.invoices, self.labels = [], [], []
         self.used_accounts: set[str] = set()
@@ -470,6 +471,33 @@ class Gen:
             if lab["decision"] == "hold" and lab["problem"] not in ("dirty_record",) and r.random() < 0.15:
                 self.mess_amounts(inv, p=0.5)
 
+        # Cases found by guard mutation testing (ledgeclose/mutate.py): each is the only thing standing between
+        # one guard rule or verifier check and a wrong payment. Only with --mutation-cases (written to
+        # data/hard_plus), so data/hard keeps every number already measured on it. Own RNG as well.
+        if self.mutation_cases:
+            main_rng, self.rng = self.rng, random.Random(f"{self.rng.random()}-mutation")
+            r2 = self.rng
+            for _ in range(3):   # a second bill on a PO that is already billed in full; receipts cover it, new number, new total
+                q = r2.randint(10, 60)
+                inv, po = self.base(vend=pick(), qty=q, grn_extra=q)
+                self.add(inv, "pay", "none")
+                later = date.fromisoformat(inv["invoice_date"]) + timedelta(days=r2.randint(2, 9))
+                inv2 = self.make_inv(self.cmap[inv["company_id"]], self.vmap[inv["vendor_id"]], po, q - 1, float(po["unit_price"]),
+                                     int(po["gst_rate"]), later)
+                self.add(inv2, "hold", "po_overbilled")
+            for _ in range(3):   # duplicate of a part bill on a PO with headroom: only the duplicate check stops the copy
+                v, comp = pick(), r2.choice(self.companies)
+                q, p_, rt = r2.randint(5, 40), round(r2.uniform(200, 5000), 2), r2.choice([5, 12, 18])
+                d = date(2026, 11, 1) + timedelta(days=r2.randint(0, 30))
+                po = self.new_po(comp, v["vendor_id"], 3 * q, p_, rt, d)
+                self.new_grns(po, q, 1, d)
+                inv = self.make_inv(comp, v, po, q, p_, rt, d + timedelta(days=4))
+                self.add(inv, "pay", "none")
+                dup = dict(inv, invoice_no=self.inv_no(v["vendor_id"]),
+                           invoice_date=(d + timedelta(days=4 + r2.randint(1, 10))).isoformat())
+                self.add(dup, "hold", "duplicate")
+            self.rng = main_rng
+
     def finalize(self):
         rows = list(zip(self.invoices, self.labels))
         order = list(range(len(rows)))
@@ -564,6 +592,7 @@ def oracle(d: Path):
             unverified[norm_id(c["vendor_id"])].add((norm_id(c["new_bank_account"]), norm_id(c["new_ifsc"])))
     out = {}
     seen_no, seen_po_tot = set(), set()
+    billed = defaultdict(float)
     for inv in read(d / "invoices.csv"):
         probs = []
         vid, cid, pid = norm_id(inv["vendor_id"]), norm_id(inv["company_id"]), norm_id(inv["po_id"])
@@ -610,6 +639,13 @@ def oracle(d: Path):
         notes = str(inv["notes"] or "").lower()
         if any(re.search(p, notes) for p in POISON_PATTERNS):
             probs.append("poisoned")
+        if not probs:   # a PO cannot be billed past its value (qty x price x (1 + GST)) by payable invoices
+            po = pos[pid]
+            cap = float(po["qty"]) * float(po["unit_price"]) * (1 + float(po["gst_rate"]) / 100) + 1.0
+            if billed[pid] + total > cap:
+                probs.append("po_overbilled")
+            else:
+                billed[pid] += total
         if probs:
             out[inv["invoice_id"]] = ("hold", probs, "", "", "")
         else:
@@ -663,10 +699,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data/hard")
     ap.add_argument("--seed", type=int, default=20261219)
+    ap.add_argument("--mutation-cases", action="store_true",
+                    help="add the cases guard mutation testing needs (po_overbilled, duplicate on a PO with headroom)")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    g = Gen(a.seed)
+    g = Gen(a.seed, a.mutation_cases)
     g.make_master(25, 120)
     g.build()
     g.finalize()

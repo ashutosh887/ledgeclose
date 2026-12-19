@@ -1,7 +1,7 @@
 DATA ?= data/standin
 OUT  ?= out/run
 
-.PHONY: practice eval score override baseline run demo test
+.PHONY: practice eval score override baseline run demo test mutate
 
 practice:            ## regenerate the stand-in practice set (ours, synthetic)
 	uv run python scripts/make_practice.py --out data/standin
@@ -33,6 +33,10 @@ run:                 ## run on new data: make run DATA=<dir> (remembers payments
 
 test:
 	uv run pytest -q
+
+mutate:              ## guard mutation testing: weaken each guard rule / verifier check in a temp copy, check the evals notice
+	test -f data/hard_plus/labels.csv || uv run python scripts/make_hard_set.py --out data/hard_plus --mutation-cases
+	LEDGECLOSE_OFFLINE=1 uv run python -m ledgeclose.mutate --sets data/hard_plus data/standin --out out/mutation
 
 demo:                ## the three stress tests: dirty input, poisoned action, trace autopsy
 	uv run python scripts/stress_tests.py
