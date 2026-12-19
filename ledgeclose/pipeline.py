@@ -11,6 +11,7 @@ import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -315,6 +316,37 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     return meta
 
 
+INVOICE_COLS = ["invoice_id", "invoice_no", "company_id", "vendor_id", "po_id", "invoice_date", "qty", "unit_price",
+                "taxable_amount", "gst_rate", "gst_type", "gst_amount", "total_amount", "vendor_gstin", "bank_account", "ifsc"]
+CORE_FILES = ["companies.csv", "vendors.csv", "purchase_orders.csv", "goods_receipts.csv"]
+
+
+def check_inputs(data: Path) -> tuple[list[str], list[str]]:
+    """Errors (nothing can run) and warnings (it runs, but every affected invoice is held) for a data folder."""
+    import csv
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not data.is_dir():
+        return [f"{data} is not a folder"], []
+    inv = data / "invoices.csv"
+    if not inv.exists() or inv.stat().st_size == 0:
+        return [f"{inv} is missing or empty: nothing to close"], []
+    with open(inv, newline="", encoding="utf-8-sig", errors="replace") as h:
+        rd = csv.reader(h)
+        header = [c.strip().lower() for c in next(rd, [])]
+        has_rows = next(rd, None) is not None
+    missing = [c for c in INVOICE_COLS if c not in header]
+    if missing:
+        warnings.append(f"invoices.csv lacks required columns {', '.join(missing)}: every invoice will be held as unreadable")
+    if not has_rows:
+        warnings.append("invoices.csv has a header but no rows: nothing to pay")
+    for f in CORE_FILES:
+        p = data / f
+        if not p.exists() or p.stat().st_size == 0:
+            warnings.append(f"{f} is missing or empty: invoices that need it will be held")
+    return errors, warnings
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -325,5 +357,12 @@ if __name__ == "__main__":
     ap.add_argument("--memory", help="persistent memory shared across runs: a SQLite path (out/memory.sqlite) or ddb://<table> / 'ddb' for DynamoDB")
     ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
     a = ap.parse_args()
+    errs, warns = check_inputs(Path(a.data))
+    for w in warns:
+        print(f"warning: {w}", file=sys.stderr)
+    if errs:
+        for e in errs:
+            print(f"error: {e}", file=sys.stderr)
+        raise SystemExit(2)
     appr = set(Path(a.approvals).read_text().split()) if a.approvals else set()
     print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd, memory=a.memory, explain=a.explain), indent=1))
