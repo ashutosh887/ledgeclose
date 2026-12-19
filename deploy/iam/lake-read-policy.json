@@ -1,0 +1,63 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LakeReadRawAndCurated",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::${LAKE_BUCKET}/raw/*",
+        "arn:aws:s3:::${LAKE_BUCKET}/curated/*"
+      ]
+    },
+    {
+      "Sid": "LakeListRawCuratedAndResults",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::${LAKE_BUCKET}",
+      "Condition": {
+        "StringLikeIfExists": { "s3:prefix": ["raw/*", "curated/*", "athena-results/*"] }
+      }
+    },
+    {
+      "Sid": "AthenaWritesItsOwnResults",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::${LAKE_BUCKET}/athena-results/*"
+    },
+    {
+      "Sid": "GlueCatalogRead",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetTables",
+        "glue:GetPartition",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-1:${ACCOUNT_ID}:catalog",
+        "arn:aws:glue:us-east-1:${ACCOUNT_ID}:database/${GLUE_DATABASE}",
+        "arn:aws:glue:us-east-1:${ACCOUNT_ID}:table/${GLUE_DATABASE}/*"
+      ]
+    },
+    {
+      "Sid": "AthenaQueryInWorkgroup",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution",
+        "athena:GetWorkGroup"
+      ],
+      "Resource": "arn:aws:athena:us-east-1:${ACCOUNT_ID}:workgroup/${ATHENA_WORKGROUP}"
+    }
+  ]
+}
