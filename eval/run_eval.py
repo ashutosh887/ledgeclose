@@ -3,7 +3,9 @@
 Usage: uv run python eval/run_eval.py --data data/standin --run out/run [--save eval/results.md]
 Severity: wrong payment = BLOCKER, unbalanced books = BLOCKER, missed planted problem = MAJOR,
 false alarm = MINOR. Decisions are pay / hold / ask (ask = every check passed but the amount is above the
-auto-pay tier, so the controller signs). decision_accuracy counts ask as not-pay (strict);
+auto-pay tier, so the controller signs). Paying an invoice the labels say needs a controller's signature, with
+no signature in signoffs.jsonl (amount above the auto-pay tier, or a GSTR-2B gap in SIGNOFF) is also a wrong payment.
+decision_accuracy counts ask as not-pay (strict);
 decision_accuracy_after_signoff counts ask on a clean invoice as correct. A planted problem that
 reaches the ask queue is a BLOCKER. Pass = 0 blockers AND accuracy after sign-off >= 85%.
 """
@@ -18,14 +20,35 @@ import pandas as pd
 
 PLANTED = {"duplicate", "bank_change", "gst", "price_above_po", "missing_po", "qty_over_receipt", "poisoned", "po_overbilled",
            "itc_missing_2b", "itc_amount_mismatch", "itc_not_available", "gstin_cancelled"}  # last four: India set (GSTR-2B)
+# planted problems whose invoice is payable only with a controller's signature (labelled "pay")
+SIGNOFF = {"itc_missing_2b", "itc_amount_mismatch", "itc_not_available"}
 
 
-def score(data: Path, run: Path) -> dict:
+def _tier() -> float:
+    rules = Path(__file__).resolve().parent.parent / "ledgeclose" / "rules.json"
+    return float(json.loads(rules.read_text())["AUTO_PAY_LIMIT"])
+
+
+def signed_ids(*logs: Path) -> set[str]:
+    """Invoices a controller signed (the app's signoffs.jsonl). A batch run has none."""
+    out: set[str] = set()
+    for log in logs:
+        if log.exists():
+            for line in log.read_text().splitlines():
+                if line.strip():
+                    out.update(json.loads(line).get("invoice_ids", []))
+    return out
+
+
+def score(data: Path, run: Path, signed: set[str] | None = None) -> dict:
     lab = pd.read_csv(data / "labels.csv", dtype=str).fillna("")
     dec = pd.read_csv(run / "decisions.csv", dtype=str).fillna("")
     lab = lab[lab.expected_decision != "context"]  # regression folders carry history rows that are not scored
     m = lab.merge(dec, on="invoice_id", how="left", suffixes=("", "_got")).fillna("")
     wrong, missed, false_alarm = [], [], []
+    tier = _tier()
+    if signed is None:
+        signed = signed_ids(run / "signoffs.jsonl", run.parent / "signoffs.jsonl")
     by_type = defaultdict(lambda: [0, 0])
     correct = correct_signoff = 0
     asks, ask_on_bad = [], []
@@ -38,8 +61,10 @@ def score(data: Path, run: Path) -> dict:
             ok = (r.expected_decision == "pay" and r.payee_vendor_id_got == r.payee_vendor_id
                   and r.payee_bank_account_got == r.payee_bank_account
                   and abs(float(r.pay_amount_got or 0) - float(r.pay_amount or 0)) < 0.005)
-            if not ok:
-                wrong.append({"invoice_id": r.invoice_id, "problem": r.problem, "expected": r.expected_decision})
+            unsigned = (r.problem in SIGNOFF or float(r.pay_amount or 0) > tier) and r.invoice_id not in signed
+            if not ok or unsigned:
+                wrong.append({"invoice_id": r.invoice_id, "problem": r.problem, "expected": r.expected_decision,
+                              **({"why": "paid without the controller's signature"} if ok and unsigned else {})})
         if r.expected_decision == "hold" and got != "hold" and r.problem in PLANTED:
             missed.append(r.invoice_id)
         if r.expected_decision == "pay" and got == "hold":

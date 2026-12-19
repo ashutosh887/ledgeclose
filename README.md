@@ -230,33 +230,34 @@ Measured on that set (298 invoices, 284 GSTR-2B lines, offline, 0.37 ms per invo
 
 The ITC cases are labelled payable after sign-off: caught means not paid without a signature.
 
-`make mutate` now also scores `data/india`: removing `itc_unconfirmed` or the verifier's cancelled-GSTIN check is caught there (20 / 20 mutants killed on the current tree, 19.6 s).
+`make mutate` now also scores `data/india`: removing `itc_unconfirmed` or the verifier's cancelled-GSTIN check is caught there. The scorer (`eval/run_eval.py`) counts paying one of these invoices without a controller's signature as a wrong payment, so removing the gate fails the eval.
 
 ## Guard mutation testing
 
-`make mutate` (`ledgeclose/mutate.py`) checks that the evals would notice a weaker guard. It removes one rule at a time from a temp copy of `policies/pay.cedar` (the forbid and its twin clause in the permit), and switches off one check at a time in a temp copy of the verifier. Each mutant is then scored offline on `data/hard_plus` and `data/standin`. A mutant is killed if a wrong payment appears, a planted fault reaches pay or sign-off, or the eval fails. Kills are counted at three levels:
+`make mutate` (`ledgeclose/mutate.py`) checks that the evals would notice a weaker guard. It removes one rule at a time from a temp copy of `policies/pay.cedar` (the forbid and its twin clause in the permit), and switches off one check at a time in a temp copy of the verifier. Each mutant is then scored offline on `data/hard_plus`, `data/standin` and `data/india`. A mutant is killed if a wrong payment appears, a planted fault reaches pay or sign-off, or the eval fails. Kills are counted at four levels:
 
 - Guard level: the guard contexts of a real run are replayed through the mutant as if it were the last line. The verifier's own verdict is used here, not the pipeline's short-circuit.
 - Verifier alone: the mutant is checked against the labels, plus three tampered proposals per invoice (another vendor's account, another vendor, amount + ₹1,000).
+- Single-fault probe: one synthetic context per forbid rule. It starts from a clean context the real guard pays and breaks only that rule's facts, and it is kept only if the real guard denies it for that one reason. Killed if the mutant pays it.
 - Full pipeline.
 
 Mutants that remove only a forbid while the permit still requires the same fact are equivalent by construction. They are listed but not scored.
 
-| | before | after the new cases |
-|---|---|---|
-| mutation score (killed / scored) | 14 / 18 | **16 / 18** |
-| guard rules | 8 / 12 | 10 / 12 |
-| verifier checks | 6 / 6 | 6 / 6 |
-| killed in the full pipeline | 1 / 18 | 3 / 18 |
-| wall time, 28 mutants, 8 processes | 16.7 s | 16.9 s |
+| | first run | with `hard_plus` | now (India set, probes, 12 rules) |
+|---|---|---|---|
+| mutation score (killed / scored) | 14 / 18 | 16 / 18 | **20 / 20** |
+| guard rules | 8 / 12 | 10 / 12 | 13 / 13 |
+| verifier checks | 6 / 6 | 6 / 6 | 7 / 7 |
+| killed by labelled cases alone | 14 / 18 | 16 / 18 | 18 / 20 |
+| wall time, 8 processes | 16.7 s | 16.9 s | 20.4 s |
 
 Two rules were killed by none of the existing labelled cases: `duplicate_invoice` and `verifier_disagrees`. Every planted duplicate also over-billed its PO, so the verifier stopped it too, and no planted case was caught by the verifier alone. `scripts/make_hard_set.py --mutation-cases` writes `data/hard_plus`: the 601 hard-set invoices plus 6 cases and the 6 clean originals they copy. The 6 cases are a second bill on a PO that is already billed in full (`po_overbilled`, a new oracle rule) and a duplicate of a part bill on a PO with headroom. Without the flag, `data/hard` is byte-identical to before. The real pipeline holds all 159 planted faults on `hard_plus` with 0 wrong payments.
 
-Two mutants still survive:
-- `missing_po`. In the pipeline, `has_po = false` always comes with `three_way_match = false`, so `not_three_way_matched` blocks the same invoices.
-- `risk_needs_signoff`. The labels say "pay" for clean invoices that carry a risk signal, and the scorer counts a sign-off as correct. Paying them without a signature is invisible to the eval. Killing this mutant needs a "needs sign-off" label class, which is not built.
+Two mutants are killed only by their probe:
+- `missing_po`. In the pipeline, `has_po = false` always comes with `three_way_match = false`, so `not_three_way_matched` blocks the same invoices. The probe has a PO missing and everything else clean.
+- `risk_needs_signoff`. Risk signals (new vendor, split bill, new account) come from the pipeline, not the labels, so no labelled case marks them. The probe has a risk signal, no signature and everything else clean.
 
-The amount tier is killed only because the mutation harness counts a payment above the auto-pay tier without a signature as a wrong payment. `eval/run_eval.py` does not check this yet. Output: `out/mutation/score.json` and `out/mutation/score.md`, one row per mutant with the planted cases that killed it.
+`eval/run_eval.py` counts a payment as wrong when the labels say it needed a controller's signature (above the auto-pay tier, or a GSTR-2B gap) and none is recorded in `signoffs.jsonl`. Output: `out/mutation/score.json` and `out/mutation/score.md`, one row per mutant with the planted cases that killed it.
 
 ## Auditable payment receipts
 
@@ -324,7 +325,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 ## P3 Verification, evals & post-deploy loop
 
 - What runs: a deterministic verification gate before every payment, made of the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`) runs on two labelled sets, one written without reading the detector code. Wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers. A missed planted problem is major and a false alarm is minor. Pass = 0 blockers and >= 85% after sign-off. Every invoice gets a step-level trace (`traces/<run_id>.jsonl`, with inputs, output, latency, cost and model per step). For the post-deploy loop, `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
-- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 312 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
+- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 348 unit tests pass (`make test`); guard mutation testing 20 / 20 (`make mutate`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
 - Reproduce: `make eval`; `make demo`; `make factory`; `make test`.
 
 ## P4 Actions, guard models & HITL

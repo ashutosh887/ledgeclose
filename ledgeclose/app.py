@@ -294,8 +294,8 @@ def _eval(data: Path) -> dict | None:
     try:
         import sys
         sys.path.insert(0, str(REPO / "eval"))
-        from run_eval import score  # noqa: E402
-        res = score(data, run_dir())
+        from run_eval import score, signed_ids  # noqa: E402
+        res = score(data, run_dir(), signed_ids(signoff_log()))
         metrics.publish_eval(res, (meta() or {}).get("run_id", "?"), label(data))
         return res
     except Exception as e:  # scoring must not take the page down

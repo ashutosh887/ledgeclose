@@ -3,6 +3,8 @@
 Notable changes, newest first. Times are IST on 2026-12-19.
 
 ## [Unreleased]
+- Guard mutation testing adds a single-fault probe per Cedar rule and scores the India set: 20 of 20 mutants killed (18 by labelled cases, 2 only by probes), 20 s.
+- The scorer counts a payment that needed a controller's signature (above the auto-pay tier, or a GSTR-2B gap) as wrong when no signature is recorded.
 - India checks, each active only when its optional input exists. GSTR-2B gate: an invoice missing from 2B, with tax off by over ₹1 or with itc_avl N goes to sign-off with itc_at_risk (Cedar forbid itc_unconfirmed); a cancelled supplier GSTIN holds. MSME clock: due date = acceptance + min(credit_days, 45), sign-off queue ranked by days left, msme_exposure (unpaid past-due dues, section 16 interest in paise) in run_meta. `make india`: 298 invoices, 43 / 43 planted caught, 0 wrong payments, 0 false alarms.
 - Prepaid returns with no refund are flagged pending with evidence; over-refunds and refunds without a return are wrong. 1,626 orders, ₹3,53,191 owed on the Track 06 pack. Cash fault eval 238 of 238, 0 false alarms.
 - Multi-page PDF invoices read with asynchronous Textract through S3.
