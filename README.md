@@ -35,7 +35,7 @@ ledgeclose/
   app.py          controller web app (API + static frontend)
 policies/         pay.cedar and its schema
 infra/            creates the Verified Permissions store and the Guardrail
-deploy/           container and App Runner deploy
+deploy/           container; Lambda function URL deploy (App Runner script for accounts that allow it)
 web/              controller UI (React, built into web/dist)
 eval/             run_eval.py (scoring), run_all.py (all sets), results.md
 scripts/          practice-set generators, stress tests
@@ -77,10 +77,10 @@ make score DATA=data/hard OUT=out/hard          # run and score one set, per-pro
 make baseline                                   # Iteration 0 (rules only), the floor
 make test                                       # unit tests (guard, intercompany, model layer, memory, UI, stress)
 make demo                                       # the stress tests (scripts/stress_tests.py)
-uv run uvicorn ledgeclose.app:app --port 8000   # controller page: exceptions, sign-off, traces, policy
+uv run uvicorn ledgeclose.app:app --port 8000   # controller page: overview, exceptions, sign-off, traces, policy, force-pay
 ```
 
-Set `LEDGECLOSE_OFFLINE=1` to skip every model call (code-only path, model fallbacks). All numbers below were produced with it set.
+Set `LEDGECLOSE_OFFLINE=1` to skip every model call (code-only path, model fallbacks). The first results table is offline; the live table below it has models and managed guards on.
 
 ## Results
 
@@ -201,8 +201,8 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 
 ## P5 Latency, unit economics & impact
 
-- What runs: model routing and budgets in `ledgeclose/llm.py`: small tier Claude Haiku 5.5 only for notes the rules cannot classify (12 calls on 601 invoices); large tier Claude Opus 5.5 only for opt-in hold explanations (`--explain`; numbers in its sentence are checked against the facts, else a template is used). A per-run budget checked in code before each call against its worst case. Concurrency for every network call. Cost and latency per step in the trace.
-- Proof: live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0024; offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
+- What runs: model routing and budgets in `ledgeclose/llm.py`: small tier Claude Haiku 5.5 only for notes the rules cannot classify (12 calls on 601 invoices); large tier Claude Opus 5.5 only for hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run); numbers in its sentence are checked against the facts, else a template is used. A per-run budget checked in code before each call against its worst case. Concurrency for every network call. Cost and latency per step in the trace.
+- Proof: live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out); offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): at 2,000 invoices a quarter, if a person spends m minutes per invoice today, LedgeClose removes about 0.63 x 2,000 x m minutes of handling per quarter and turns the rest into an exception list with reasons; for m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 - Not yet: guard and model prices are list prices, not confirmed against the account's bill.
