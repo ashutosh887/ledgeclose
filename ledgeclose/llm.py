@@ -43,7 +43,7 @@ DEFAULT_PROFILE = None  # set AWS_PROFILE in the environment
 # --------------------------------------------------------------------------
 DEFAULT_MODELS: dict[str, str] = {
     "small": "us.anthropic.claude-haiku-5-5",
-    "large": "us.anthropic.claude-sonnet-5-5",
+    "large": "us.anthropic.claude-opus-5-5",  # most capable; only for opt-in hold explanations (rare calls)
 }
 
 # --------------------------------------------------------------------------
@@ -60,6 +60,8 @@ PRICES: dict[str, tuple[float, float]] = {
     "us.anthropic.claude-haiku-5-5": (0.10, 0.50),
     "global.anthropic.claude-haiku-5-5": (0.10, 0.50),
     "us.anthropic.claude-sonnet-5-5": (2.00, 10.00),
+    "us.anthropic.claude-opus-5-5": (4.00, 20.00),
+    "global.anthropic.claude-opus-5-5": (4.00, 20.00),
     "global.anthropic.claude-sonnet-5-5": (2.00, 10.00),
     "us.anthropic.claude-haiku-4-5-20251001-v1:0": (1.00, 5.00),
     "us.anthropic.claude-sonnet-4-6": (3.00, 15.00),
