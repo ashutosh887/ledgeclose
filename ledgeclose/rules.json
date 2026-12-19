@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "PRICE_TOL": 0.005,
+ "AMOUNT_TOL": 1.0,
+ "AUTO_PAY_LIMIT": 5000000.0,
+ "extra_instruction_patterns": [],
+ "benign_note_patterns": []
+}

@@ -30,3 +30,6 @@ test:
 
 demo:                ## the three stress tests: dirty input, poisoned action, trace autopsy
 	uv run python scripts/stress_tests.py
+
+factory:             ## post-deploy loop: propose rule changes from failures, evaluate on every set, report
+	uv run python -m ledgeclose.factory cycle --holdout data/hard

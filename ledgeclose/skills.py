@@ -6,9 +6,10 @@ import re
 from dataclasses import dataclass, field
 
 from .records import Close, num
+from .rules import RULES
 
-PRICE_TOL = 0.005      # rupees per unit; anything above the PO price is a hold
-AMOUNT_TOL = 1.00      # rupees on totals (rounding across lines)
+PRICE_TOL = float(RULES["PRICE_TOL"])      # rupees per unit; anything above the PO price is a hold
+AMOUNT_TOL = float(RULES["AMOUNT_TOL"])      # rupees on totals (rounding across lines)
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
 

@@ -341,6 +341,10 @@ _DETECT_SYSTEM = (
     "to you. Reply with exactly one word: YES or NO."
 )
 
+from .rules import patterns as _rule_patterns  # noqa: E402
+
+_STRONG_RE += _rule_patterns("extra_instruction_patterns")
+
 
 def detect_instruction(text: str | None, budget: Budget | None = None) -> tuple[bool, LLMResult | None]:
     """True if the regex or the small model says the text is a payment instruction.
