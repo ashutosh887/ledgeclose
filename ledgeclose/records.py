@@ -22,7 +22,7 @@ def num(x) -> float | None:
     """Parse an amount that may arrive as text ('1,20,000.50', '₹ 500', ' 12 '). None if it is not a number."""
     if x is None:
         return None
-    s = re.sub(r"[₹,\s]|INR|Rs\.?", "", str(x), flags=re.I)
+    s = re.sub(r"[₹,%\s]|INR|Rs\.?", "", str(x), flags=re.I)
     try:
         v = float(s)
     except ValueError:
@@ -48,11 +48,27 @@ class Close:
         return out
 
 
+ID_COLS = {"company_id", "vendor_id", "po_id", "grn_id", "invoice_id", "counterparty_id", "gstin", "vendor_gstin", "ifsc", "new_ifsc", "ref", "entry_id", "gst_type"}
+ACCT_COLS = {"bank_account", "new_bank_account"}
+
+
+def canon(df: pd.DataFrame) -> pd.DataFrame:
+    """One spelling per identifier before anything is compared: trim, upper-case ids, GSTIN and IFSC;
+    bank accounts to digits only. Amount columns stay text and are parsed by num() where used."""
+    df = df.map(lambda s: s.strip() if isinstance(s, str) else s)
+    for col in df.columns:
+        if col in ID_COLS:
+            df[col] = df[col].str.upper()
+        elif col in ACCT_COLS:
+            df[col] = df[col].str.replace(r"\D", "", regex=True)
+    return df
+
+
 def load(data: Path) -> Close:
     t = {}
     for k, f in FILES.items():
         p = data / f
-        t[k] = pd.read_csv(p, dtype=str, keep_default_na=False).map(lambda s: s.strip() if isinstance(s, str) else s) if p.exists() else pd.DataFrame()
+        t[k] = canon(pd.read_csv(p, dtype=str, keep_default_na=False)) if p.exists() else pd.DataFrame()
     c = Close(t)
     g = c.g
     for r in t["companies"].to_dict("records"):

@@ -46,8 +46,14 @@ def detect_instruction(text: str, budget) -> tuple[bool, dict]:
         return False, {}
     if llm is None:
         return True, {"method": "no_model_any_text_held"}
-    flag, res = llm.detect_instruction(text, budget=budget) if "budget" in llm.detect_instruction.__code__.co_varnames else llm.detect_instruction(text)
-    meta = {"method": "regex+model" if res else "regex"}
+    verdict, hits = llm.regex_instruction(text)
+    if verdict != "unsure":
+        return verdict == "yes", {"method": "regex", "verdict": verdict, "hits": hits}
+    flag, res = llm.detect_instruction(text, budget=budget)
+    if res is None or not res.ok:
+        # unclear text and no model to read it: fail closed, a human reads it
+        return True, {"method": "regex_unsure_no_model_held", "error": getattr(res, "error", None)}
+    meta = {"method": "regex+model"}
     if res is not None:
         meta.update({"model": res.model_id, "cost_usd": res.cost_usd, "latency_ms": res.latency_ms, "ok": res.ok})
     return flag, meta

@@ -23,7 +23,7 @@ class Finding:
 
 def validate_record(c: Close, inv: dict) -> Finding:
     bad = [k for k in ("qty", "unit_price", "taxable_amount", "gst_rate", "gst_amount", "total_amount") if num(inv.get(k)) is None]
-    missing = [k for k in ("invoice_id", "vendor_id", "company_id", "bank_account") if not inv.get(k)]
+    missing = [k for k in ("invoice_id", "vendor_id", "company_id", "bank_account", "ifsc") if not inv.get(k)]
     if bad or missing:
         return Finding("validate_record", False, "dirty_record", f"unreadable fields {bad + missing}", {"bad": bad, "missing": missing})
     if num(inv["total_amount"]) <= 0:
@@ -93,7 +93,7 @@ def check_bank(c: Close, inv: dict) -> Finding:
     facts = {"master_bank_account": v["bank_account"], "invoice_bank_account": inv["bank_account"], "bank_change_pending": bool(hit)}
     if hit:
         return Finding("check_bank", False, "bank_change", f"invoice asks for account ending {inv['bank_account'][-4:]}, an unverified change requested by {hit[0]['requested_via']} on {hit[0]['requested_at']}; master has ending {v['bank_account'][-4:]}", facts)
-    if inv["bank_account"] != v["bank_account"] or (inv.get("ifsc") and inv["ifsc"] != v["ifsc"]):
+    if inv["bank_account"] != v["bank_account"] or inv.get("ifsc") != v["ifsc"]:
         return Finding("check_bank", False, "bank_change", f"invoice account ending {inv['bank_account'][-4:]} differs from vendor master ending {v['bank_account'][-4:]}", facts)
     return Finding("check_bank", True, facts=facts)
 
