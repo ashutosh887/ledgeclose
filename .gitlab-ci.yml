@@ -1,4 +1,10 @@
 # Runs on every push: unit tests, then the stand-in eval (0 wrong payments required). Offline: no model calls, no AWS.
+# This GitLab instance has no shared runner for the project, so pipelines are created only when the
+# project variable LEDGECLOSE_CI is "1" (set it once a runner is attached). GitHub Actions runs the same jobs.
+workflow:
+  rules:
+    - if: '$LEDGECLOSE_CI == "1"'
+
 stages: [test]
 
 variables:
