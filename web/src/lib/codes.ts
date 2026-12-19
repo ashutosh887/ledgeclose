@@ -17,6 +17,7 @@ export const CODES: Record<string, { label: string; severity: Severity }> = {
   no_receipt: { label: "No goods receipt", severity: "process" },
   dirty_record: { label: "Unreadable record", severity: "process" },
   needs_signoff_amount: { label: "Above auto-pay limit", severity: "process" },
+  drift_safe_mode: { label: "Drift breaker: run differs from history", severity: "process" },
 }
 
 export const codeInfo = (c: string) => CODES[c] ?? { label: c.replace(/_/g, " "), severity: "process" as Severity }

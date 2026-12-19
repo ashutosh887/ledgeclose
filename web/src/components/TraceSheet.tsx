@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DecisionBadge, ReasonBadge, Verdict } from "@/components/bits"
 import { Button } from "@/components/ui/button"
 import { EvalScores } from "@/components/EvalScores"
-import { Loader2, Mail, Sparkles } from "lucide-react"
+import { Loader2, Mail } from "lucide-react"
 
 type Tone = "pass" | "fail" | "neutral" | "warn"
 
@@ -180,7 +180,7 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
                     <div className="flex items-center justify-between gap-3">
                       <div className="text-[13px] font-medium">Explanation from Claude Opus 5.5</div>
                       <Button variant="outline" size="sm" onClick={() => void askModel()} disabled={aiBusy || !!ai}>
-                        {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                        {aiBusy && <Loader2 className="animate-spin" />}
                         {aiBusy ? "Asking" : ai ? "Answered" : "Ask the model"}
                       </Button>
                     </div>

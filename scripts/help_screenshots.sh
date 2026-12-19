@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BASE="${1:-http://localhost:8011}"; shift || true
 SCREENS=("$@")
-[ ${#SCREENS[@]} -gt 0 ] || SCREENS=(home overview checklist ask exceptions signoff guard cash recon intercompany run policy flow)
+[ ${#SCREENS[@]} -gt 0 ] || SCREENS=(home overview checklist ask exceptions signoff guard cash recon intercompany run policy flow rubric)
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 OUT=web/public/help
 TMP="$(mktemp -d)"

@@ -64,8 +64,10 @@ DIGEST_MAX_FAILURES = 20
 
 NUMERIC_KEYS = ("PRICE_TOL", "AMOUNT_TOL", "AUTO_PAY_LIMIT")
 LIST_KEYS = ("extra_instruction_patterns", "benign_note_patterns")
-# statutory values (GSTR-2B tolerance, MSME clock, RBI bank rate): read from rules.json, never changed by the factory
-FIXED_KEYS = ("ITC_TOL", "MSME_MAX_DAYS", "MSME_DEFAULT_DAYS", "RBI_BANK_RATE", "MSME_INTEREST_MULTIPLE")
+# statutory values (GSTR-2B tolerance, MSME clock, RBI bank rate) and the drift breaker's thresholds: read from
+# rules.json, never changed by the factory (a loop that learns from failures must not be able to loosen its own breaker)
+FIXED_KEYS = ("ITC_TOL", "MSME_MAX_DAYS", "MSME_DEFAULT_DAYS", "RBI_BANK_RATE", "MSME_INTEREST_MULTIPLE",
+              "DRIFT_HOLD_RATE_PP", "DRIFT_BANK_CHANGE_SHARE", "DRIFT_MEDIAN_RATIO", "DRIFT_HISTORY_RUNS")
 # Hard bounds the factory can never move. AUTO_PAY_LIMIT: never above the current value (raising a spend
 # limit is a policy decision a human makes in code review, not something an eval can justify).
 BOUNDS = {"PRICE_TOL": (0.0, 0.10), "AMOUNT_TOL": (0.0, 5.0), "AUTO_PAY_LIMIT": (0.0, None)}

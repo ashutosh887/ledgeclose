@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Loader2, Sparkles } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import type { CashExplain, CashOrder, CashStatus, HopStatus } from "@/lib/api"
 import { cashApi, CASH_STATUS_LABEL, HOP_LABEL, reasonLabel, STAGE_LABEL } from "@/lib/cash"
 import { fmtDate, fmtINR, fmtMs, fmtUSD } from "@/lib/format"
@@ -95,7 +95,7 @@ export function OrderSheet({ orderId, onClose }: { orderId: string | null; onClo
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-[12px] font-medium">Explanation from the model</div>
                     <Button variant="outline" size="sm" onClick={() => void ask()} disabled={aiBusy || !!ai}>
-                      {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                      {aiBusy && <Loader2 className="animate-spin" />}
                       {aiBusy ? "Asking" : ai ? "Answered" : "Ask the model"}
                     </Button>
                   </div>

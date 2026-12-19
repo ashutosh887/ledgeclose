@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import archive, aws_guards, guard, intercompany, metrics, msme, risk, safe_io, skills, xray
+from . import archive, aws_guards, drift, guard, intercompany, metrics, msme, risk, safe_io, skills, xray
 from . import patterns as fraud_patterns
 from .close import _period, close_books
 from .memory import open_memory
@@ -90,6 +90,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     itc_by: dict[str, skills.Finding] = {}
     # "first payment to this vendor" only means something against an established ledger, not on a first-ever run
     mem_established = bool(memory) and mem.has_history()  # graph-level fraud patterns across vendors, once per run
+    # drift breaker: with earlier runs in persistent memory (or the manual switch), every would-be payment waits
+    # until the whole batch is checked, then the run is compared with history before any money moves
+    history = mem.run_history(drift.HISTORY_RUNS) if memory else []
+    drift_on = bool(history) or drift.manual()
+    with tr.timed() as tm:
+        drift_pre = drift.pre_signals(invoices, c, mem, bool(history))
+    drift_ms = tm["ms"]
 
     def screen(text: str) -> dict:
         t = time.perf_counter()
@@ -263,11 +270,37 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         state = {"iid": iid, "inv": inv, "failed": failed, "gd": gd, "proposal": proposal, "ctx": ctx,
                  "risk_reasons": rreasons if rtier == "ask" else [], "risk_findings": pf if rtier == "ask" else [],
                  "itc": itc_by.get(iid)}
-        if gd.allowed and not failed and use_avp:
+        if gd.allowed and not failed and (use_avp or drift_on):
             pending.append((len(decisions), state))   # co-signed by the managed policy engine after the loop, concurrently
             decisions.append(None)
         else:
             finalize(state)
+
+    drift_meta = {"checked": False, "history_runs": 0, "signals": drift_pre, "safe_mode": False, "reasons": []}
+    if drift_on:
+        held = sum(1 for d in decisions if d is not None and d["decision"] == "hold")
+        drift_meta = drift.evaluate(history, drift_pre, held / max(1, len(decisions)))
+        tr.step("run", "drift", {"history_runs": len(history), **{k: v for k, v in drift_pre.items()}}, drift_meta, drift_ms)
+        if drift_meta["safe_mode"]:
+            why = drift.explain(drift_meta)
+            still = []
+            for slot, st in pending:
+                # same Cedar rule as any risk signal: only a controller's signature (human_approved) lifts it
+                st["ctx"] = {**st["ctx"], "risk_signal": True}
+                st["gd"] = guard.authorize_payment(st["ctx"])
+                tr.step(st["iid"], "guard", st["ctx"], {"allowed": st["gd"].allowed, "reasons": st["gd"].reasons,
+                                                        "policy_hash": st["gd"].policy_hash[:12], "drift_safe_mode": True}, st["gd"].latency_ms)
+                if st["gd"].allowed:
+                    still.append((slot, st))
+                    continue
+                st["risk_reasons"] = list(st.get("risk_reasons") or []) + ["drift_safe_mode"]
+                st["risk_findings"] = list(st.get("risk_findings") or []) + [skills.Finding("drift_breaker", False, "drift_safe_mode", why, drift_meta["signals"])]
+                finalize(st, slot)
+            pending = still
+        if not use_avp:
+            for slot, st in pending:
+                finalize(st, slot)
+            pending = []
 
     if pending:
         with ThreadPoolExecutor(max_workers=16) as pool:
@@ -313,6 +346,11 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                        "by_code": {k: sum(f.code == k for f in bad) for k in sorted({f.code for f in bad})}}
     if msme_on:
         meta["msme_exposure"] = msme.exposure(c, invoices, decisions, clocks, as_of)
+    meta["drift"] = drift_meta
+    if memory:  # the next run is compared with this one
+        mem.record_run(run_id, {"hold_rate": round(meta["held"] / max(1, len(decisions)), 4), "median_amount": drift_pre.get("median_amount", 0.0),
+                                "invoices": len(decisions), "safe_mode": drift_meta["safe_mode"]})
+        mem.commit()
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
     # the full close: GRNI accruals, AP journal, per-company trial balance, checklist, timeline, sealed exception list
     cl = close_books(c, decisions, exceptions, ic, meta, out)

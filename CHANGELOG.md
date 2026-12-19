@@ -3,6 +3,7 @@
 Notable changes, newest first. Times are IST on 2026-12-19.
 
 ## [Unreleased]
+- Drift breaker: a run that drifts from earlier runs (hold rate, new bank accounts, amount scale), or the `LEDGECLOSE_SAFE_MODE` kill switch, stops all auto-pay and sends every payment to sign-off. Rubric L1 to L5 screen, live load test (`eval/load_test.py`), final test table in the README. Decorative dots and sparkle icons removed.
 - Close pack: one ZIP of the whole close with a SHA-256 manifest (`/api/close-pack`, button on Checklist and Home). Exports are spreadsheet-safe, `make run` takes a .zip, and a test proves the same input gives the same close. `.gitlab-ci.yml` is back, running `ci/check.sh`, switched on by `LEDGECLOSE_CI=1` once runners are enabled.
 - Hindi payment instructions in Devanagari are caught, and any note in an Indian or Arabic script no rule reads is unsure (the model decides; offline it is held). A repeated invoice id in one input is held as duplicate, not listed as paid.
 - CI on GitLab: `make ship` runs `ci/check.sh` (unit tests, then the stand-in eval, failing on any wrong payment) on a clean copy of each pushed commit and posts the result as the GitLab commit status (`ci/report.sh`). GitHub Actions and the unused `.gitlab-ci.yml` are removed.

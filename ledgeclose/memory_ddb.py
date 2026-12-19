@@ -19,6 +19,7 @@ read would let a re-run pay twice, so connection errors raise.
 """
 from __future__ import annotations
 
+import json
 import os
 import random
 import time
@@ -174,6 +175,12 @@ class DynamoMemory:
         self.client.put_item(TableName=self.table, Item=self._item({
             "PK": f"VENDOR#{vendor_id}", "SK": f"OVR#{at}#{uuid.uuid4().hex[:8]}", "invoice_id": invoice_id,
             "vendor_id": vendor_id, "label": label, "problem": problem, "by": by, "at": at}))
+
+    def record_run(self, run_id: str, stats: dict) -> None:
+        self.client.put_item(TableName=self.table, Item=self._item({"PK": "RUNS", "SK": f"RUN#{_now()}#{run_id}", "stats": json.dumps(stats)}))
+
+    def run_history(self, limit: int = 10) -> list[dict]:
+        return [json.loads(r["stats"]) for r in self._query("RUNS", "RUN#", forward=False, limit=limit) if r.get("stats")]
 
     def commit(self) -> None:  # every write above is already durable
         pass

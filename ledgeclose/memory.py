@@ -5,7 +5,8 @@ What the agent remembers between closes:
   last quarter that comes back under a new invoice id is held as a duplicate, and re-running the same
   batch never pays an invoice twice (idempotent pay);
 - every bank account a vendor has actually been paid to, with first and last use;
-- every human override, so the next run's report shows the history of that vendor.
+- every human override, so the next run's report shows the history of that vendor;
+- each run's hold rate, median amount and account-drift share, for the drift breaker (drift.py).
 Opt-in with --memory <path>; evals use a fresh memory so they are repeatable.
 open_memory("ddb://<table>") selects the DynamoDB backend (memory_ddb.DynamoMemory), same interface.
 """
@@ -26,6 +27,7 @@ create index if not exists payments_po on payments(vendor_id, po_id, total);
 create table if not exists vendor_accounts (vendor_id text, bank_account text, first_paid text, last_paid text, times int,
   primary key (vendor_id, bank_account));
 create table if not exists overrides (invoice_id text, vendor_id text, label text, problem text, by text, at text);
+create table if not exists runs (run_id text primary key, at text, stats text);
 """
 
 
@@ -81,6 +83,14 @@ class Memory:
     def record_override(self, invoice_id: str, vendor_id: str, label: str, problem: str, by: str) -> None:
         self.db.execute("insert into overrides values (?,?,?,?,?,?)", (invoice_id, vendor_id, label, problem, by, time.strftime("%Y-%m-%dT%H:%M:%S")))
         self.db.commit()
+
+    def record_run(self, run_id: str, stats: dict) -> None:
+        """Per-run figures the drift breaker compares the next run against."""
+        self.db.execute("insert or replace into runs values (?,?,?)", (run_id, time.strftime("%Y-%m-%dT%H:%M:%S"), json.dumps(stats)))
+
+    def run_history(self, limit: int = 10) -> list[dict]:
+        rows = self.db.execute("select stats from runs order by at desc, rowid desc limit ?", (limit,)).fetchall()
+        return [json.loads(r[0]) for r in rows]
 
     def commit(self) -> None:
         self.db.commit()

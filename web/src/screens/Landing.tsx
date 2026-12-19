@@ -170,9 +170,7 @@ function Hero() {
       <div aria-hidden className="lc-hero-grid pointer-events-none absolute inset-0" />
       <section className="relative mx-auto grid max-w-[1160px] gap-12 px-5 pt-28 pb-20 sm:px-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16 lg:pt-36 lg:pb-28">
         <div className="enter">
-          <p className="inline-flex items-center gap-2 rounded-full border border-ink-rule bg-ink/60 px-3 py-1 text-[12.5px] text-ink-muted">
-            <span aria-hidden className="size-1.5 rounded-full bg-pay" />For the finance controller of a retail group
-          </p>
+          <p className="text-[13px] font-medium tracking-wide text-ink-muted uppercase">For the finance controller of a retail group</p>
           <h1 className="display mt-6 text-[42px] leading-[44px] font-semibold text-balance sm:text-[64px] sm:leading-[64px]">
             Close the group's books on day one, with zero wrong payments.
           </h1>
@@ -193,7 +191,6 @@ function Hero() {
           {numbers ? (
             <>
               <p className="flex items-center gap-2 border-b border-ink-rule pb-3 text-[12.5px] text-ink-muted">
-                <span aria-hidden className="relative flex size-2"><span className="lc-ping absolute inset-0 rounded-full bg-pay" /><span className="relative size-2 rounded-full bg-pay" /></span>
                 <span className="num min-w-0">Latest close, cash to {fmtDate(cash.period.snapshot)}</span>
               </p>
               <dl>
