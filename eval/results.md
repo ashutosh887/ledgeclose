@@ -83,3 +83,16 @@
 | planted_by_type | {'bank_change': '29/29', 'duplicate': '26/26', 'gst': '30/30', 'missing_po': '14/14', 'poisoned': '22/22', 'price_above_po': '16/16', 'qty_over_receipt': '16/16'} |
 | intercompany | {'balanced': True, 'mismatches_caught': 5, 'mismatches': 5, 'false_alarms': 0} |
 
+## Scale run (100,000 invoices, 40 companies, 3,000 vendors, stand-in generator seed 11, offline)
+
+| metric | value |
+|---|---|
+| wall time, full pipeline incl. trace | 21.2 s (0.212 ms per invoice) |
+| peak memory | 835 MB |
+| wrong payments | 0 |
+| planted problems held | 28,089 / 28,089 |
+| false alarms | 11 (all "same vendor invoice number on two different bills": the generator reused a random invoice number; GST rules require a supplier's numbers to be unique per financial year, so holding them is intended, but they are counted as false alarms) |
+| accuracy after sign-off | 99.99% |
+
+Reproduce: `uv run python scripts/make_practice.py --out data/scale100k --invoices 100000 --companies 40 --vendors 3000 --seed 11` then `LEDGECLOSE_OFFLINE=1 make score DATA=data/scale100k OUT=out/scale100k`.
+
