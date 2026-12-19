@@ -188,6 +188,14 @@ Every payment is a receipt anyone can check without trusting LedgeClose. The gua
 
 Hard set, 601 invoices: **374 of 374 payments pass all four checks**. Tampering with a receipt is caught every time (`tests/test_audit.py`): a redirected bank account fails signature and records, an amount raised by ₹1,000 fails signature and records, a swapped policy hash fails signature and policy, a replayed receipt fails paid-once.
 
+## Ask the close (copilot)
+
+`POST /api/ask` (`ledgeclose/copilot.py`, screen "Ask the close"): plain-English questions over the current run. Claude Opus 5.5 through the Bedrock Converse API with 9 read-only tools (summary, holds, one invoice with its trace and guard answer, sign-off queue, intercompany, cash summary, cash orders, one order with its hops, one business day). There is no write tool, so the copilot cannot pay, release or sign. Grounding guard in code: every number in the answer must appear in a tool result of that conversation, else the answer is replaced by the facts; invoice notes and bank narrations reach the model inside `<data>` tags. Budget $0.05 per question, checked before each round; every question is traced. Live on the four suggested questions: all grounded, $0.024 to $0.042 and 6 to 10 s each; in testing, the guard caught one invented count and replaced that answer. Offline, a deterministic router answers the common question shapes.
+
+## One-page summary
+
+`/help` on the live link renders `docs/HELP.md`: what it is, how a run works, the guard, the numbers, the services and what is left, on one page. It is updated in the same commit as every change.
+
 ## Close by email and the nightly close
 
 - `POST /api/email/close-report` (`ledgeclose/notify.py`) sends the close report through Amazon SES: wrong payments, paid / held / ask counts and amounts, intercompany balance, the top holds with reasons, the cash close, and Approve / Reject links for up to 10 sign-off items. Sent live to the verified controller address in 1.2 s.

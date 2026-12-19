@@ -31,6 +31,7 @@ const Landing = lazy(() => import("@/screens/Landing"))
 const HomeScreen = lazy(() => import("@/screens/Home"))
 const Overview = lazy(() => import("@/screens/Overview"))
 const Checklist = lazy(() => import("@/screens/Checklist"))
+const AskScreen = lazy(() => import("@/screens/Ask"))
 const CashClose = lazy(() => import("@/screens/CashClose"))
 const Recon = lazy(() => import("@/screens/Recon"))
 const ExceptionsScreen = lazy(() => import("@/screens/Exceptions"))
@@ -212,6 +213,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             {screen === "home" && <HomeScreen go={go} />}
             {screen === "overview" && <Overview go={go} />}
             {screen === "checklist" && <Checklist go={go} />}
+            {screen === "ask" && <AskScreen go={go} />}
             {screen === "cash" && <CashClose go={go} params={route.params} />}
             {screen === "recon" && <Recon go={go} params={route.params} />}
             {screen === "exceptions" && <ExceptionsScreen params={route.params} />}

@@ -281,3 +281,8 @@ def test_seed_serves_without_a_run(tmp_path, monkeypatch):
     assert appmod.ensure_run() is True and not called
     m = appmod._read_json(appmod.run_dir() / "run_meta.json")
     assert m["seeded"] and appmod._trace_path(m).exists()
+
+
+def test_help_page_renders_the_one_pager(client):
+    r = client.get("/help")
+    assert r.status_code == 200 and "LedgeClose in one page" in r.text and "<table>" in r.text

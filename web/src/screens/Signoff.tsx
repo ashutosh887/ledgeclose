@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
-import { Loader2 } from "lucide-react"
+import { Loader2, Mail } from "lucide-react"
 import { toast } from "sonner"
-import { api, type SignoffRecord, type SignoffResult } from "@/lib/api"
+import { api, emailOutcome, type SignoffRecord, type SignoffResult } from "@/lib/api"
 import { useRun } from "@/lib/store"
 import { fmtInt, fmtINR, fmtINRShort, parseAmount, shortHash } from "@/lib/format"
 import { Button } from "@/components/ui/button"
@@ -45,6 +45,20 @@ export default function Signoff() {
       toast.error(`Sign-off failed: ${(e as Error).message}`)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const [mailBusy, setMailBusy] = useState(false)
+  const mailReport = async () => {
+    setMailBusy(true)
+    try {
+      const o = emailOutcome(await api.emailCloseReport())
+      if (o.ok) toast.success(`Close report: ${o.text}`)
+      else toast.error(`Close report: ${o.text}`)
+    } catch (e) {
+      toast.error(`Close report failed: ${(e as Error).message}`)
+    } finally {
+      setMailBusy(false)
     }
   }
 
@@ -133,6 +147,18 @@ export default function Signoff() {
             </Button>
             <p className="text-[11.5px] leading-4 text-muted-foreground">
               Your signature is recorded, then the close re-runs with these ids as approvals. The Cedar guard still decides each payment; signing cannot override a failed check.
+            </p>
+          </div>
+        </Panel>
+
+        <Panel title="Close by email">
+          <div className="space-y-3">
+            <Button variant="outline" className="w-full" disabled={mailBusy} onClick={() => void mailReport()}>
+              {mailBusy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
+              Email the close report
+            </Button>
+            <p className="text-[11.5px] leading-4 text-muted-foreground">
+              Sends counts, amounts, the top holds and the first 10 sign-off items to the controller's address. Each item has single-use Approve and Reject links; an approval goes through this same sign-off and the guard still decides.
             </p>
           </div>
         </Panel>

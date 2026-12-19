@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { api, type Explain, type Trace, type TraceStep } from "@/lib/api"
+import { api, emailOutcome, type Explain, type Trace, type TraceStep, type VendorDraft } from "@/lib/api"
+import { toast } from "sonner"
 import { stepLabel, splitCodes } from "@/lib/codes"
 import { fmtINR, fmtMs, fmtUSD } from "@/lib/format"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -8,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DecisionBadge, ReasonBadge, Verdict } from "@/components/bits"
 import { Button } from "@/components/ui/button"
 import { EvalScores } from "@/components/EvalScores"
-import { Loader2, Sparkles } from "lucide-react"
+import { Loader2, Mail, Sparkles } from "lucide-react"
 
 type Tone = "pass" | "fail" | "neutral" | "warn"
 
@@ -117,6 +118,30 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
     setAiBusy(true); setAiErr(null)
     try { setAi(await api.explain(trace.invoice_id)) } catch (e) { setAiErr((e as Error).message) } finally { setAiBusy(false) }
   }
+  const isHold = trace?.decision?.decision === "hold"
+  const [draft, setDraft] = useState<VendorDraft | null>(null)
+  const [draftErr, setDraftErr] = useState<string | null>(null)
+  const [draftBusy, setDraftBusy] = useState(false)
+  const [previewBusy, setPreviewBusy] = useState(false)
+  useEffect(() => { setDraft(null); setDraftErr(null) }, [trace?.invoice_id])
+  const loadDraft = async () => {
+    if (!trace) return
+    setDraftBusy(true); setDraftErr(null)
+    try { setDraft(await api.vendorDraft(trace.invoice_id)) } catch (e) { setDraftErr((e as Error).message) } finally { setDraftBusy(false) }
+  }
+  const sendPreview = async () => {
+    if (!draft) return
+    setPreviewBusy(true)
+    try {
+      const o = emailOutcome(await api.vendorDraftPreview(draft.invoice_id))
+      if (o.ok) toast.success(`Preview to you: ${o.text}`)
+      else toast.error(`Preview: ${o.text}`)
+    } catch (e) {
+      toast.error(`Preview failed: ${(e as Error).message}`)
+    } finally {
+      setPreviewBusy(false)
+    }
+  }
   return (
     <Sheet open={!!invoiceId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
@@ -171,6 +196,32 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
                           <span>numbers checked against the facts</span>
                         </div>
                         <EvalScores evaluation={ai.evaluation} />
+                      </>
+                    )}
+                  </div>
+                )}
+                {isHold && (
+                  <div className="rounded-lg border p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-[13px] font-medium">Vendor email draft</div>
+                      {!draft ? (
+                        <Button variant="outline" size="sm" onClick={() => void loadDraft()} disabled={draftBusy}>
+                          {draftBusy ? <Loader2 className="animate-spin" /> : <Mail />}
+                          Show draft
+                        </Button>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={() => void sendPreview()} disabled={previewBusy}>
+                          {previewBusy ? <Loader2 className="animate-spin" /> : <Mail />}
+                          Send preview to me
+                        </Button>
+                      )}
+                    </div>
+                    {draftErr && <p className="mt-2 text-[12px] text-muted-foreground">{draftErr}</p>}
+                    {draft && (
+                      <>
+                        <div className="mt-2 text-[12px] font-medium">{draft.subject}</div>
+                        <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-muted/60 p-3 text-[12px] leading-5">{draft.text}</pre>
+                        <p className="mt-2 text-[11px] text-muted-foreground">Templated from the check facts, not written by a model. A draft: never sent to the vendor from here; the preview goes only to the controller's address.</p>
                       </>
                     )}
                   </div>

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react"
 import { useTheme } from "next-themes"
 import {
-  ArrowRight, Banknote, BrainCircuit, ChevronRight, FileScan, FileWarning, FlaskConical, GitFork, Moon, PenLine, ScrollText, ShieldCheck, Sun,
+  ArrowRight, Banknote, BrainCircuit, ChevronRight, FileScan, FileWarning, FlaskConical, GitFork, MessagesSquare, Stamp, Moon, PenLine, ScrollText, ShieldCheck, Sun,
 } from "lucide-react"
 import { useRun } from "@/lib/store"
 import { fmtDate, fmtInt } from "@/lib/format"
@@ -32,8 +32,12 @@ const FEATURES: { icon: Icon; title: string; body: string; tag: string }[] = [
     body: "Two Cedar engines (local and Amazon Verified Permissions) must both allow, and a separate executor pays only on a signed, single-use token for that exact payee, account and amount." },
   { icon: BrainCircuit, tag: "Models", title: "Models assist, code decides",
     body: "Claude Haiku 5.5 reads invoice notes the rules cannot classify; Claude Opus 5.5 writes hold explanations whose numbers are checked against the facts. A Bedrock Guardrail screens invoice text." },
-  { icon: PenLine, tag: "HITL", title: "Exception-only sign-off",
-    body: "The controller sees only holds and asks. A sign-off is logged with signer and time and the run is replayed, so the guards still decide." },
+  { icon: Stamp, tag: "Audit", title: "Receipts anyone can audit",
+    body: "Every payment carries the guard's Ed25519 signature and policy hash. make audit re-checks the whole pay run from raw data, the policy file and the public key alone: 374 of 374 pass, every tamper is caught." },
+  { icon: PenLine, tag: "HITL", title: "Exception-only sign-off, by email too",
+    body: "The controller sees only holds and asks. The close report arrives by email (Amazon SES) with approve links that go through the same guard; a nightly close runs at 06:00 on EventBridge Scheduler." },
+  { icon: MessagesSquare, tag: "Copilot", title: "Ask the close",
+    body: "Plain-English questions over the run, answered by Claude Opus with read-only tools. There is no tool that can pay, and every number in an answer must come from a tool result or the answer is replaced by the facts." },
   { icon: ScrollText, tag: "Trace", title: "Step-level trace",
     body: "Every invoice and order carries its steps: inputs, output, latency, cost, model and the guard's answer. Open any exception and walk it step by step." },
   { icon: FlaskConical, tag: "Evals", title: "Evals and post-deploy loop",
@@ -54,7 +58,7 @@ const RUBRIC: { id: string; title: string; proof: string }[] = [
   { id: "P1", title: "Job to be done", proof: "Payables, cash and intercompany close in one run. 0 wrong payments; 193,025 Track 06 orders traced in 36 s; books balance for every company." },
   { id: "P2", title: "Skills and context graph", proof: "Eight code skills and two model skills, each small, over a networkx graph of the group's records plus persistent payment memory. No single large prompt." },
   { id: "P3", title: "Verification, evals, post-deploy loop", proof: "Independent verifier before every payment; severity-tiered evals on two sets; planted-fault cash eval; overrides become regression cases; gated rule factory; CloudWatch alarm on any wrong payment." },
-  { id: "P4", title: "Actions, guard models, HITL", proof: "Cedar policy in two engines, Bedrock Guardrail, signed single-use executor; injected instructions denied even with every check faked to pass; controller signs only exceptions." },
+  { id: "P4", title: "Actions, guard models, HITL", proof: "Ed25519-signed payment receipts, auditable from raw data alone (374 / 374 pass, every tamper caught); Cedar policy in two engines, Bedrock Guardrail, signed single-use executor; injected instructions denied even with every check faked to pass; controller signs only exceptions." },
   { id: "P5", title: "Latency, unit economics, impact", proof: "$0.000016 per invoice live; 601 invoices in 11 s; 100,000 invoices in 21 s offline; Opus explanation $0.0026 on demand; per-run budget checked in code." },
 ]
 
@@ -70,6 +74,8 @@ const AWS: [string, string][] = [
   ["AWS Glue + Amazon Athena", "38 tables over the 1.5 GB close pack, SQL with a scan cap"],
   ["Amazon CloudWatch", "Run metrics, dashboard, alarms on wrong payments and cost per invoice"],
   ["Amazon SNS", "Alarm notifications"],
+  ["Amazon SES", "Close report and sign-off links by email; vendor email drafts as previews"],
+  ["Amazon EventBridge Scheduler", "Runs the close every day at 06:00 IST and emails the report"],
   ["AWS X-Ray", "Per-invoice step traces and the service map"],
   ["AWS Lambda + Amazon ECR", "This live service, from the same container as the local run"],
 ]
@@ -240,7 +246,7 @@ export default function Landing() {
             {[
               ["1. Checks and verifier", "Small code skills find problems; an independent verifier re-derives the payment from the raw records by a separate code path."],
               ["2. Two policy engines", "The same Cedar policy is evaluated locally and by Amazon Verified Permissions. Both must allow. They see only checked facts, never invoice text."],
-              ["3. Signed executor", "A separate process pays only on a signed, single-use token for that exact invoice, payee, account and amount. Anything else is refused and logged."],
+              ["3. Signed executor", "A separate process pays only on a single-use Ed25519 signature for that exact invoice, payee, account and amount. It holds the public key only, so it cannot forge one."],
             ].map(([t, b]) => (
               <Card key={t} className="bg-background"><CardHeader><CardTitle>{t}</CardTitle><CardDescription className="leading-6">{b}</CardDescription></CardHeader></Card>
             ))}

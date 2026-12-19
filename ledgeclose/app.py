@@ -24,6 +24,7 @@ from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -216,11 +217,13 @@ async def lifespan(_app: FastAPI):
     seeded = ensure_run()
     if seeded and os.environ.get("LEDGECLOSE_OFFLINE") != "1":
         # serve the seeded (code-only) run at once, then replace it with a live run (models + managed guards)
-        threading.Thread(target=lambda: run_pipeline(default_data()), daemon=True).start()
+        threading.Thread(target=lambda: _after_run(run_pipeline(default_data())), daemon=True).start()
     yield
 
 
 app = FastAPI(title="LedgeClose", lifespan=lifespan)
+from .copilot import router as ask_router  # noqa: E402  read-only "Ask the close" copilot
+app.include_router(ask_router)
 
 
 # ---------------------------------------------------------------- summary
@@ -282,6 +285,23 @@ def build_summary() -> dict:
         "policy_hash": m.get("policy_hash", guard.POLICY_HASH),
         "signed_off": len(signed_ids(data)),
     }
+
+
+HELP_MD = REPO / "docs" / "HELP.md"
+
+
+@app.get("/help", response_class=HTMLResponse)
+def help_page() -> HTMLResponse:
+    """docs/HELP.md rendered: the one-page source of truth, kept in step with every change."""
+    from markdown_it import MarkdownIt
+    body = MarkdownIt("commonmark").enable("table").render(HELP_MD.read_text()) if HELP_MD.exists() else "<p>No help page in this build.</p>"
+    css = ("body{font:15px/1.6 'IBM Plex Sans',system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1c2421;background:#f5f6f4}"
+           "h1{font-size:30px;letter-spacing:-.01em}h2{margin-top:2em;border-top:1px solid #d9ddd9;padding-top:1em;font-size:20px}"
+           "table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #d9ddd9;padding:6px 8px;text-align:left;vertical-align:top}"
+           "code,pre{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px}pre{background:#fff;border:1px solid #d9ddd9;padding:12px;border-radius:8px;overflow:auto}"
+           "a{color:#1f6b4f}@media(prefers-color-scheme:dark){body{background:#121614;color:#e6ebe8}pre{background:#1a201d;border-color:#2c3430}td,th,h2{border-color:#2c3430}a{color:#6fcf9f}}")
+    return HTMLResponse(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                        f'<title>LedgeClose: one page</title><style>{css}</style></head><body><p><a href="/">Open LedgeClose</a></p>{body}</body></html>')
 
 
 @app.get("/")
@@ -777,3 +797,159 @@ def api_run(body: RunReq) -> dict:
         raise HTTPException(400, str(e))
     m = run_pipeline(data)
     return {"run": m, "summary": build_summary()}
+
+
+# ---------------------------------------------------------------- close by email (Amazon SES)
+from fastapi import Request  # noqa: E402
+from fastapi.responses import HTMLResponse  # noqa: E402
+
+from . import notify  # noqa: E402
+
+
+def _cash_or_none() -> dict | None:
+    try:
+        return api_cash_summary()
+    except Exception:
+        return None
+
+
+def send_close_report() -> dict:
+    """Build the close report from the current run and send it to LEDGECLOSE_NOTIFY_EMAIL (or write it, offline)."""
+    s = build_summary()
+    subject, text, htm = notify.close_report_email(s, api_exceptions(), _cash_or_none(), out_dir())
+    return {**notify.send(subject, text, htm, out_dir(), "close-report"), "run_id": s["run_id"]}
+
+
+def _after_run(_m: dict | None = None) -> dict | None:
+    """After a background or scheduled run: send the report when LEDGECLOSE_EMAIL_ON_RUN=1 and a recipient is set."""
+    if os.environ.get("LEDGECLOSE_EMAIL_ON_RUN") == "1" and notify.recipient():
+        try:
+            return send_close_report()
+        except Exception as e:  # mail must never break a run
+            return {"status": "error", "error": str(e)[:300]}
+    return None
+
+
+@app.post("/api/email/close-report")
+def api_email_close_report() -> dict:
+    return send_close_report()
+
+
+def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
+    import html as _h
+    return HTMLResponse(f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{_h.escape(title)}</title>"
+                        "<meta name='viewport' content='width=device-width'></head>"
+                        "<body style='font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:40px auto;color:#111'>"
+                        f"<h2>{_h.escape(title)}</h2>{body}</body></html>", status_code=status)
+
+
+@app.get("/api/email/decide", response_class=HTMLResponse)
+def api_email_decide_confirm(token: str = "") -> HTMLResponse:
+    """The link in the email only shows a confirm button: mail scanners that open links cannot act."""
+    import html as _h
+    try:
+        c = notify.verify_token(out_dir(), token)
+    except notify.TokenError as e:
+        return _page("Link not valid", f"<p>{_h.escape(str(e))}.</p>", 400)
+    verb = "Approve" if c["a"] == "approve" else "Reject"
+    note = ("Approving sends the invoice to the payment guard; the guard still decides whether it is paid."
+            if c["a"] == "approve" else "Rejecting keeps the invoice unpaid and records your decision.")
+    return _page(f"{verb} {c['i']}?", f"<p>{note}</p><form method='post' action='/api/email/decide?token={_h.escape(token)}'>"
+                 f"<button type='submit' style='font-size:16px;padding:8px 18px'>{verb} {_h.escape(c['i'])}</button></form>")
+
+
+def email_decide(token: str) -> tuple[int, dict]:
+    """Claim the token once and act. Approve goes through api_signoff, the same path as the UI."""
+    try:
+        c = notify.claim_token(out_dir(), token)
+    except notify.TokenError as e:
+        return 400, {"ok": False, "error": str(e)}
+    iid, action = c["i"], c["a"]
+    dec = decisions()
+    ask = set(dec[dec.decision == "ask"].invoice_id) if len(dec) else set()
+    base = {"invoice_id": iid, "action": action, "token_run_id": c["r"], "current_run_id": meta()["run_id"]}
+    if iid not in ask:
+        return 409, {**base, "ok": False, "error": f"{iid} is not in the sign-off queue of the current run"}
+    if action == "reject":
+        rec = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "invoice_id": iid, "via": "email", "token_run_id": c["r"],
+               "run_id": base["current_run_id"]}
+        with open(out_dir() / "email_rejections.jsonl", "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        return 200, {**base, "ok": True, "paid": False, "outcome": "rejected: stays unpaid"}
+    signer = f"email:{notify.recipient() or 'notify'}"
+    r = api_signoff(SignOff(invoice_ids=[iid], signer=signer))
+    ch = next((x for x in r["changed"] if x["invoice_id"] == iid), {})
+    paid = ch.get("after") == "pay"
+    return 200, {**base, "ok": True, "paid": paid, "guard_allowed": ch.get("guard_allowed"), "guard_reasons": ch.get("guard_reasons", []),
+                 "pay_amount": ch.get("pay_amount"), "run_id_after": r["run_id_after"],
+                 "outcome": f"signed off; guard {'allowed: paid ' + str(ch.get('pay_amount')) if paid else 'denied: not paid'}"}
+
+
+@app.post("/api/email/decide")
+async def api_email_decide(request: Request, token: str = ""):
+    import html as _h
+    status, out = email_decide(token)
+    if "application/json" in request.headers.get("accept", "") or "application/json" in request.headers.get("content-type", ""):
+        from fastapi.responses import JSONResponse
+        return JSONResponse(out, status_code=status)
+    if not out.get("ok"):
+        return _page("Not done", f"<p>{_h.escape(out.get('error', ''))}</p>", status)
+    rs = "".join(f"<li>{_h.escape(str(x))}</li>" for x in out.get("guard_reasons") or [])
+    return _page(f"{out['invoice_id']}: {out['outcome']}",
+                 f"<p>Run after: {_h.escape(str(out.get('run_id_after', out['current_run_id'])))}</p>" + (f"<p>Guard reasons:</p><ul>{rs}</ul>" if rs else ""))
+
+
+def _vendor_draft(invoice_id: str) -> dict:
+    m = meta()
+    dec = decisions()
+    hold_ids = set(dec[dec.decision == "hold"].invoice_id) if len(dec) else set()
+    if invoice_id not in hold_ids:
+        raise HTTPException(404, f"{invoice_id} is not held in run {m['run_id']}")
+    ex = _read_csv(run_dir() / "exceptions.csv")
+    rows = ex[ex.invoice_id == invoice_id].to_dict("records") if len(ex) else []
+    if not rows:
+        raise HTTPException(404, f"{invoice_id} has no exception row")
+    failed = [{"code": s["output"].get("code"), "detail": s["output"].get("detail"), "facts": s["output"].get("facts") or {}}
+              for s in trace_index(m).get(invoice_id, []) if s["output"].get("ok") is False]
+    try:
+        d = notify.vendor_query_email(rows[0], failed)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {**d, "run_id": m["run_id"], "sent_to_vendor": False}
+
+
+@app.get("/api/email/vendor-draft/{invoice_id}")
+def api_vendor_draft(invoice_id: str) -> dict:
+    """A draft only: never sent to the vendor from here."""
+    return _vendor_draft(invoice_id)
+
+
+@app.post("/api/email/vendor-draft/{invoice_id}/send-preview")
+def api_vendor_draft_preview(invoice_id: str) -> dict:
+    """Sends the draft to LEDGECLOSE_NOTIFY_EMAIL (the controller) as a preview, never to the vendor."""
+    d = _vendor_draft(invoice_id)
+    r = notify.send(f"[preview, not sent to vendor] {d['subject']}", d["text"], d["html"], out_dir(), "vendor-preview")
+    return {**r, "invoice_id": invoice_id, "sent_to_vendor": False}
+
+
+@app.post("/events")
+async def events(request: Request) -> dict:
+    """Non-HTTP Lambda events (EventBridge Scheduler) arrive here via the Lambda Web Adapter pass-through path.
+    {"action": "nightly-close"} re-runs the close on the default data and emails the report."""
+    try:
+        ev = await request.json()
+    except Exception:
+        ev = {}
+    action = (ev or {}).get("action") or (ev or {}).get("detail", {}).get("action")
+    if action != "nightly-close":
+        raise HTTPException(400, "unknown event")
+    want = notify.event_auth(action)
+    import hmac as _hmac
+    if want and not _hmac.compare_digest(str((ev or {}).get("auth", "")), want):
+        raise HTTPException(403, "event not signed")
+    t0 = time.perf_counter()
+    m = run_pipeline(default_data())
+    mail = send_close_report() if notify.recipient() or notify.offline() else {"status": "not_configured"}
+    return {"run_id": m["run_id"], "paid": m["paid"], "held": m["held"], "asked": m["asked"],
+            "email": {k: mail.get(k) for k in ("status", "message_id", "error", "latency_ms")},
+            "seconds": round(time.perf_counter() - t0, 2)}

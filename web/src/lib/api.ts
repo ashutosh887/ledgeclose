@@ -292,7 +292,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>
 }
 
+export type EmailSend = { status: "sent" | "offline" | "not_verified" | "not_configured" | "error"; message_id?: string | null; error?: string; hint?: string; latency_ms: number; file?: string }
+export type VendorDraft = { invoice_id: string; vendor_id: string; codes: string[]; subject: string; text: string; html: string; run_id: string; sent_to_vendor: false }
+
+export function emailOutcome(r: EmailSend): { ok: boolean; text: string } {
+  if (r.status === "sent") return { ok: true, text: `Sent by Amazon SES in ${Math.round(r.latency_ms)} ms` }
+  if (r.status === "offline") return { ok: true, text: "Offline: written to the run folder, not sent" }
+  if (r.status === "not_verified") return { ok: false, text: "The notify address is not verified in SES yet: click the link in the verification email" }
+  if (r.status === "not_configured") return { ok: false, text: "No notify address is set on the server" }
+  return { ok: false, text: r.error || "Send failed" }
+}
+
 export const api = {
+  emailCloseReport: () => request<EmailSend & { run_id: string }>("/api/email/close-report", { method: "POST" }),
+  vendorDraft: (id: string) => request<VendorDraft>(`/api/email/vendor-draft/${encodeURIComponent(id)}`),
+  vendorDraftPreview: (id: string) => request<EmailSend>(`/api/email/vendor-draft/${encodeURIComponent(id)}/send-preview`, { method: "POST" }),
   summary: () => request<Summary>("/api/summary"),
   exceptions: () => request<Exceptions>("/api/exceptions"),
   breakdown: () => request<Breakdown>("/api/breakdown"),

@@ -1,5 +1,5 @@
 export type ScreenId =
-  | "home" | "overview" | "checklist"
+  | "home" | "overview" | "checklist" | "ask"
   | "cash" | "recon"
   | "exceptions" | "signoff" | "guard"
   | "intercompany"
@@ -7,7 +7,7 @@ export type ScreenId =
 
 export type Go = (id: ScreenId, params?: Record<string, string>) => void
 
-export const SCREEN_IDS: ScreenId[] = ["home", "overview", "checklist", "cash", "recon", "exceptions", "signoff", "guard", "intercompany", "run", "policy"]
+export const SCREEN_IDS: ScreenId[] = ["home", "overview", "checklist", "ask", "cash", "recon", "exceptions", "signoff", "guard", "intercompany", "run", "policy"]
 
 export type Route = { view: "landing" | "app"; id: ScreenId; params: Record<string, string> }
 

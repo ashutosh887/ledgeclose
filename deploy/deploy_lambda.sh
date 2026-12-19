@@ -112,10 +112,16 @@ if [ -n "$AVP_STORE_ID" ] && [ -n "$GUARDRAIL_ID" ]; then
 else
   log "managed guards: no ${AWS_RESOURCES_FILE##*/}; local guard only"
 fi
+if [ -n "${LEDGECLOSE_NOTIFY_EMAIL:-}" ]; then
+  log "close by email: SES send on"
+  render "$HERE/iam/ses-send-policy.json" > "$TMP/ses.json"
+  aws iam put-role-policy --role-name "$ROLE" --policy-name "${RESOURCE_PREFIX}-ses-send" --policy-document "file://$TMP/ses.json"
+fi
 ROLE_ARN="$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)"
 if [ "$NEW_ROLE" = 1 ]; then log "waiting 15 s for the new role to propagate"; sleep 15; fi
 
 # ------------------------------------------------------------------ function
+export LEDGECLOSE_NOTIFY_EMAIL LEDGECLOSE_EMAIL_KEY LEDGECLOSE_PUBLIC_URL LEDGECLOSE_EMAIL_ON_RUN
 export APP_BUDGET_USD APP_OFFLINE AVP_STORE_ID AVP_NAMESPACE GUARDRAIL_ID GUARDRAIL_VERSION AWS_RESOURCES_JSON
 python3 - "$TMP/env.json" <<'PY'
 import json, os, sys
@@ -126,7 +132,10 @@ if os.environ.get("APP_OFFLINE", "0") in {"1", "true", "yes"}:
     env["LEDGECLOSE_OFFLINE"] = "1"
 for key, var in (("LEDGECLOSE_AVP_STORE", "AVP_STORE_ID"), ("LEDGECLOSE_AVP_NAMESPACE", "AVP_NAMESPACE"),
                  ("LEDGECLOSE_GUARDRAIL_ID", "GUARDRAIL_ID"), ("LEDGECLOSE_GUARDRAIL_VERSION", "GUARDRAIL_VERSION"),
-                 ("LEDGECLOSE_AWS_RESOURCES", "AWS_RESOURCES_JSON")):
+                 ("LEDGECLOSE_AWS_RESOURCES", "AWS_RESOURCES_JSON"),
+                 # close by email: recipient, link signing key, public link, send after each run
+                 ("LEDGECLOSE_NOTIFY_EMAIL", "LEDGECLOSE_NOTIFY_EMAIL"), ("LEDGECLOSE_EMAIL_KEY", "LEDGECLOSE_EMAIL_KEY"),
+                 ("LEDGECLOSE_PUBLIC_URL", "LEDGECLOSE_PUBLIC_URL"), ("LEDGECLOSE_EMAIL_ON_RUN", "LEDGECLOSE_EMAIL_ON_RUN")):
     if os.environ.get(var):
         env[key] = os.environ[var]
 open(sys.argv[1], "w").write(json.dumps({"Variables": env}))

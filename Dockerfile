@@ -25,6 +25,7 @@ COPY policies/ policies/
 COPY scripts/ scripts/
 COPY eval/ eval/
 COPY web/dist/ web/dist/
+COPY docs/ docs/
 RUN uv sync --frozen --no-dev
 
 # synthetic stand-in set (ours), deterministic for the default seed
