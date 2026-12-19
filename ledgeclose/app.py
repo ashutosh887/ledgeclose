@@ -482,6 +482,124 @@ def api_explain(invoice_id: str) -> dict:
     return {**out, "cached": False}
 
 
+# ---------------------------------------------------------------- cash close (Track 06 pack)
+def cash_dir() -> Path:
+    return Path(os.environ.get("LEDGECLOSE_CASH_OUT", "out/cash"))
+
+
+_CASH_CACHE: dict[str, tuple[float, object]] = {}
+
+
+def _cash_frame(name: str) -> pd.DataFrame:
+    f = cash_dir() / name
+    if not f.exists():
+        raise HTTPException(404, "Cash close has not run yet: uv run python -m ledgeclose.cash.close --pack data/close --out out/cash")
+    mt = f.stat().st_mtime
+    hit = _CASH_CACHE.get(name)
+    if hit and hit[0] == mt:
+        return hit[1]  # type: ignore[return-value]
+    df = pd.read_csv(f, dtype={"order_id": str, "ref": str, "day": str, "date": str}, keep_default_na=True)
+    _CASH_CACHE[name] = (mt, df)
+    return df
+
+
+def _num(v):
+    try:
+        f = float(v)
+        return None if f != f else round(f, 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _clean(rows: list[dict]) -> list[dict]:
+    out = []
+    for r in rows:
+        out.append({k: (_num(v) if k in ("expected", "actual", "diff", "amount") else ("" if (isinstance(v, float) and v != v) else v)) for k, v in r.items()})
+    return out
+
+
+@app.get("/api/cash/summary")
+def api_cash_summary() -> dict:
+    f = cash_dir() / "summary.json"
+    if not f.exists():
+        raise HTTPException(404, "Cash close has not run yet")
+    s = json.loads(f.read_text())
+    ex = cash_dir() / "explanations.json"
+    s["model_calls"] = len(json.loads(ex.read_text())) if ex.exists() else 0
+    s["cost_usd"] = round(sum(e.get("cost_usd", 0) for e in json.loads(ex.read_text()).values()), 6) if ex.exists() else 0.0
+    return s
+
+
+@app.get("/api/cash/exceptions")
+def api_cash_exceptions(status: str = "wrong", reason: str = "", source: str = "", day: str = "", limit: int = 100, offset: int = 0) -> dict:
+    od = _cash_frame("orders.csv")
+    m = od.status == status if status else od.status != "closed"
+    if reason:
+        m &= od.reason == reason
+    if source:
+        m &= od.source == source
+    if day:
+        m &= od.day == day
+    sel = od[m]
+    cols = ["order_id", "day", "channel", "leg", "status", "reason", "source", "expected", "actual", "diff", "detail"]
+    rows = _clean(sel.iloc[offset:offset + min(limit, 500)][cols].to_dict("records"))
+    for r in rows:
+        r["explanation"] = r.pop("detail")
+    return {"total": int(len(sel)), "rows": rows}
+
+
+@app.get("/api/cash/order/{order_id}")
+def api_cash_order(order_id: str) -> dict:
+    od, hd = _cash_frame("orders.csv"), _cash_frame("hops.csv")
+    rows = od[od.order_id == order_id]
+    if not len(rows):
+        raise HTTPException(404, f"order {order_id} not in the cash close")
+    r = _clean(rows.to_dict("records"))
+    worst = next((x for x in r if x["status"] == "wrong"), None) or next((x for x in r if x["status"] == "pending"), None) or r[0]
+    hops = _clean(hd[hd.order_id == order_id].to_dict("records"))
+    ex = cash_dir() / "explanations.json"
+    expl = json.loads(ex.read_text()).get(order_id, {}).get("text") if ex.exists() else None
+    reasons = sorted({c for x in r for c in str(x.get("reasons") or "").split(";") if c})
+    return {"order_id": order_id, "channel": worst["channel"], "status": worst["status"], "reasons": reasons,
+            "explanation": expl or worst.get("detail", ""), "legs": r, "hops": hops}
+
+
+@app.get("/api/cash/recon")
+def api_cash_recon(source: str, tab: str = "wrong", limit: int = 100, offset: int = 0) -> dict:
+    od = _cash_frame("orders.csv")
+    g = od[od.source == source]
+    tabmap = {"matched": "closed", "pending": "pending", "wrong": "wrong"}
+    sel = g[g.status == tabmap.get(tab, "wrong")]
+    rows = []
+    for x in _clean(sel.iloc[offset:offset + min(limit, 500)].to_dict("records")):
+        rows.append({"key": x["order_id"], "expected_date": x["day"], "expected": x["expected"], "actual_date": x.get("due_date", ""),
+                     "actual": x["actual"], "diff": x["diff"], "status": x["status"], "reason": x["reason"], "ref": x["order_id"], "detail": x["detail"]})
+    return {"source": source, "totals": {k: int((g.status == v).sum()) for k, v in tabmap.items()}, "total": int(len(sel)), "rows": rows}
+
+
+@app.post("/api/cash/explain/{order_id}")
+def api_cash_explain(order_id: str) -> dict:
+    """Plain-words explanation of a wrong or pending order from the large model, grounded in its hops."""
+    from . import llm
+    order = api_cash_order(order_id)
+    if order["status"] == "closed":
+        raise HTTPException(400, f"{order_id} is closed")
+    facts = {"order_id": order_id, "channel": order["channel"], "status": order["status"], "reasons": order["reasons"],
+             "legs": [{k: x.get(k) for k in ("leg", "source", "status", "reason", "expected", "actual", "diff", "due_date", "detail")} for x in order["legs"]],
+             "hops": [{k: h.get(k) for k in ("stage", "source", "ref", "date", "amount", "status", "detail")} for h in order["hops"]][:20]}
+    budget = llm.Budget(float(os.environ.get("LEDGECLOSE_EXPLAIN_BUDGET_USD", "0.05")))
+    sentence, res = llm.explain_hold(facts, budget)
+    out = {"order_id": order_id, "text": sentence, "source": "model" if res is not None and res.ok else "template",
+           "model": res.model_id if res else None, "cost_usd": round(res.cost_usd, 6) if res else 0.0,
+           "latency_ms": round(res.latency_ms, 1) if res else 0.0}
+    ex = cash_dir() / "explanations.json"
+    with _EXPLAIN_LOCK:
+        cur = json.loads(ex.read_text()) if ex.exists() else {}
+        cur[order_id] = out
+        ex.write_text(json.dumps(cur, indent=1))
+    return out
+
+
 # ---------------------------------------------------------------- policy
 @app.get("/api/policy")
 def api_policy() -> dict:
