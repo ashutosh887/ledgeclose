@@ -20,8 +20,10 @@ score:               ## detailed score of one run with the per-type table
 override:            ## make override INV=<id> LABEL=pay|hold PROBLEM=<type>: a human correction becomes a regression case
 	uv run python -m ledgeclose.feedback --data $(DATA) --invoice $(INV) --label $(LABEL) --problem $(PROBLEM)
 
-run:                 ## run on new data: make run DATA=<dir>
-	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT)
+MEMORY ?= out/memory.sqlite
+
+run:                 ## run on new data: make run DATA=<dir> (remembers payments across runs in $(MEMORY))
+	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT) --memory $(MEMORY)
 
 test:
 	uv run pytest -q

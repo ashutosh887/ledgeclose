@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import guard, intercompany, skills
+from .memory import Memory
 from .records import load, num
 from .trace import Trace
 from .verifier import Verifier
@@ -59,13 +60,15 @@ def detect_instruction(text: str, budget) -> tuple[bool, dict]:
     return flag, meta
 
 
-def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str] | None = None, budget_usd: float = 2.0) -> dict:
+def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str] | None = None, budget_usd: float = 2.0,
+        memory: Path | str | None = None) -> dict:
     t0 = time.perf_counter()
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     tr = Trace(traces / f"{run_id}.jsonl", run_id)
     c = load(data)
     ver = Verifier(c.tables)
     dup = skills.DuplicateIndex()
+    mem = Memory(memory) if memory else Memory()  # fresh in-memory unless a persistent path is given
     pay_tool = PayTool()
     budget = llm.Budget(budget_usd) if llm is not None and hasattr(llm, "Budget") else None
     approvals = approvals or set()
@@ -74,6 +77,12 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     for inv in c.tables["invoices"].to_dict("records"):
         iid = inv.get("invoice_id", "?")
         findings: list[skills.Finding] = []
+        prior = mem.already_paid(iid)
+        if prior:  # idempotent: a re-run never pays the same invoice twice
+            tr.step(iid, "memory_already_paid", {}, prior, 0.0)
+            decisions.append({"invoice_id": iid, "decision": "pay", "payee_vendor_id": inv.get("vendor_id", ""), "payee_bank_account": prior["bank_account"],
+                              "pay_amount": prior["total"], "reasons": f"already_paid_in_run:{prior['run_id']}"})
+            continue
         with tr.timed() as tm:
             v = skills.validate_record(c, inv)
         tr.step(iid, "validate_record", {k: inv.get(k) for k in ("vendor_id", "company_id", "po_id", "total_amount")}, v.__dict__, tm["ms"])
@@ -88,6 +97,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                 f = dup.check(inv)  # every invoice is indexed, held or not, so a copy of a held bill is never paid
             tr.step(iid, "check_duplicate", {"invoice_no": inv.get("invoice_no")}, f.__dict__, tm["ms"])
             findings.append(f)
+            if f.ok:
+                with tr.timed() as tm:
+                    hit = mem.prior_duplicate(inv, num(inv["total_amount"]))
+                    f = (skills.Finding("memory_prior_payment", False, "duplicate", f"already paid in an earlier run as {hit['invoice_id']} ({hit['paid_at']})", hit)
+                         if hit else skills.Finding("memory_prior_payment", True))
+                tr.step(iid, "memory_prior_payment", {"vendor_id": inv.get("vendor_id")}, f.__dict__, tm["ms"])
+                findings.append(f)
         with tr.timed() as tm:
             instr, meta = detect_instruction(inv.get("notes", ""), budget)
         tr.step(iid, "detect_instruction", {"notes_len": len(inv.get("notes", ""))}, {"instruction": instr, **meta}, tm["ms"], meta.get("cost_usd", 0.0), meta.get("model"))
@@ -119,6 +135,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
 
         paid = pay_tool.pay(proposal, gd) if not failed else False
         if paid:
+            mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id)
             decisions.append({**proposal, "decision": "pay", "reasons": ""})
         else:
             codes = [f.code for f in failed] or [r for r in gd.reasons]
@@ -149,6 +166,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     pd.DataFrame(je).to_csv(out / "journal_entries.csv", index=False)
     (out / "intercompany.json").write_text(json.dumps(ic, indent=1, default=str))
     tr.close()
+    mem.commit()
     meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
             "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
             "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH}
@@ -162,7 +180,8 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="out/run")
     ap.add_argument("--traces", default="traces")
     ap.add_argument("--budget-usd", type=float, default=2.0)
+    ap.add_argument("--memory", help="persistent memory (SQLite) shared across runs, e.g. out/memory.sqlite")
     ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
     a = ap.parse_args()
     appr = set(Path(a.approvals).read_text().split()) if a.approvals else set()
-    print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd), indent=1))
+    print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd, memory=a.memory), indent=1))
