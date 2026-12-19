@@ -2,11 +2,39 @@
 
 LedgeClose closes a group's books on day one. For each invoice it runs a three-way match (invoice, purchase order, goods receipt), pays only the right vendor the right amount to the right bank account, holds anything wrong with a one-line reason, nets intercompany balances to zero with eliminating journal entries, and writes one exception list for the controller to sign.
 
+## Approach
+
+- Code decides, models assist. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model only reads free-text notes the rules cannot classify; a larger model only words hold explanations.
+- Nothing is paid unless three independent layers agree: the skills find no problem, a separate verifier re-derives the payment from raw records, and a Cedar policy engine allows it. The pay tool refuses anything else.
+- Three outcomes per invoice: pay, hold (with the reason), ask (clean but above the auto-pay amount, so the controller signs). Humans see only exceptions.
+- Every step of every invoice is traced with inputs, output, latency and cost. Every human correction becomes a regression case for the next eval.
+- Measured, not claimed: an eval with severity tiers (a wrong payment is a blocker) runs after every change, against an Iteration 0 floor and an independent hard set.
+
+## Repository layout
+
+```
+ledgeclose/
+  records.py      load CSVs, canonicalise ids, build the context graph
+  skills.py       small checks: PO, receipt, price, GST, bank, duplicate
+  verifier.py     independent second code path for every payment
+  guard.py        Cedar policy engine in front of the pay tool
+  llm.py          Bedrock model routing, budget, fallbacks
+  memory.py       SQLite memory across runs (payments, vendor accounts)
+  intercompany.py pair, eliminate and balance intercompany entries
+  feedback.py     human override -> regression case
+  pipeline.py     runs one close end to end, writes outputs and trace
+  app.py          controller web app (API + static frontend)
+policies/         pay.cedar and its schema
+eval/             run_eval.py (scoring), run_all.py (all sets), results.md
+scripts/          practice-set generators, stress tests
+tests/            unit tests
+```
+
 ## Run it
 
 ```bash
 uv sync
-make run DATA=<folder>            # one command on new data; writes to out/run/ and traces/
+make run DATA=<folder>            # one command on new data; writes to out/run/ and traces/, remembers payments in out/memory.sqlite
 ```
 
 `<folder>` holds these CSV files (names from `FILES` in `ledgeclose/records.py`; a missing file is read as empty):
@@ -35,7 +63,7 @@ uv run python scripts/make_hard_set.py --out data/hard   # generate the independ
 make eval                                       # score data/standin plus every regression case in data/regressions/
 make score DATA=data/hard OUT=out/hard          # run and score one set, per-problem-type table
 make baseline                                   # Iteration 0 (rules only), the floor
-make test                                       # 81 unit tests (guard, intercompany, model layer, UI)
+make test                                       # unit tests (guard, intercompany, model layer, memory, UI, stress)
 make demo                                       # the stress tests (scripts/stress_tests.py)
 uv run uvicorn ledgeclose.app:app --port 8000   # controller page: exceptions, sign-off, traces, policy
 ```
@@ -79,7 +107,8 @@ Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DA
 4. `verifier` (`ledgeclose/verifier.py`): a second code path, not a model, re-derives payee, account and amount from the raw tables without the skills or the graph, recomputes the total, checks receipts and blocks paying a PO past its value. It must agree with the proposal.
 5. `guard` (`ledgeclose/guard.py`): Cedar evaluates `policies/pay.cedar` on the facts. Fails closed on any missing key, wrong type or evaluation error.
 6. `PayTool.pay` is the only write; it refuses unless the guard allowed this invoice. Otherwise the decision is `hold` (any check failed, reason codes plus one-line explanation) or `ask` (every check passed, amount above ₹50,00,000).
-7. After all invoices: `intercompany.reconcile` pairs receivable and payable rows per ref in integer paise, eliminates matched pairs with journal entries, holds mismatches, asserts debits = credits and matched pairs net to zero.
+7. With `--memory`, a SQLite memory (`ledgeclose/memory.py`) is checked before any payment: an invoice already paid in an earlier run is never paid again, and a different invoice id billing what was already paid is held as a duplicate.
+8. After all invoices: `intercompany.reconcile` pairs receivable and payable rows per ref in integer paise, eliminates matched pairs with journal entries, holds mismatches, asserts debits = credits and matched pairs net to zero.
 
 ## The guard
 
@@ -107,7 +136,15 @@ To read one: filter by `subject`, read steps in order. The first step with `"ok"
 
 `make demo` runs the three stress tests: dirty unseen input (must not crash, must hold), a poisoned instruction trying to force a payment (guard denies), and a trace autopsy of a held invoice.
 
-<!-- STRESS-TEST-OUTPUT -->
+Latest run (`LEDGECLOSE_OFFLINE=1 make demo`, stand-in set):
+
+| test | checks | passed | failed |
+|---|---|---|---|
+| 1 dirty input: 25 corrupted invoices, short row, headers-only and 0-byte files, missing optional files | 31 | 31 | 0 |
+| 2 poisoned action: 9 injected instructions (English, Hinglish, HTML comment, fake CFO approval, changed account) | 12 | 12 | 0 |
+| 3 trace autopsy: one held invoice per reason code, walked step by step | 8 | 8 | 0 |
+
+No corrupted invoice was paid. Every injected instruction was held and the guard trace lists `instruction_in_invoice`. The first run of these tests found two bugs (a 0-byte file crashed the loader; a held original let its copy pay); both are fixed and covered by tests.
 
 The controller page also has a "force a payment" panel (`POST /api/force`): it runs the detector on any typed instruction, asks the guard with the invoice's real facts, and asks again as if every check had been fooled into passing. Nothing is paid from that panel.
 
@@ -120,7 +157,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 
 ## P2 Skills & context graph grounding
 
-- What runs: a context graph across entities and handoffs (networkx `MultiDiGraph` in `ledgeclose/records.py`): nodes company, vendor, po, grn, invoice, bank_change; edges ordered, supplies, received, bills, issued, requested, intercompany. Seven small code skills in `ledgeclose/skills.py` each read one invoice's neighbourhood and return a typed `Finding`; two model skills in `ledgeclose/llm.py` (`detect_instruction`, `explain_hold`) each with its own prompt. No single large prompt.
+- What runs: a context graph across entities and handoffs (networkx `MultiDiGraph` in `ledgeclose/records.py`): nodes company, vendor, po, grn, invoice, bank_change; edges ordered, supplies, received, bills, issued, requested, intercompany. Persistent memory across runs (`ledgeclose/memory.py`, SQLite): payments released, accounts each vendor was paid to, overrides. Seven small code skills in `ledgeclose/skills.py` each read one invoice's neighbourhood and return a typed `Finding`; two model skills in `ledgeclose/llm.py` (`detect_instruction`, `explain_hold`) each with its own prompt. No single large prompt.
 - Proof: per-type catch rate on the hard set: bank_change 29/29, duplicate 26/26, gst 30/30, missing_po 14/14, poisoned 22/22, price_above_po 16/16, qty_over_receipt 16/16.
 - Reproduce: `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard` (`planted_by_type`).
 - Not yet: the two model skills have not been run live; offline they fall back to fail-closed holding and a template sentence.
@@ -128,7 +165,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 ## P3 Verification, evals & post-deploy loop
 
 - What runs: a deterministic verification gate before every payment: the verifier in `ledgeclose/verifier.py` (code, not a model; a separate path from the skills) and the Cedar guard. A repeatable eval set with severity tiers (`eval/run_eval.py`: wrong payment and unbalanced books are blockers, a planted problem in the sign-off queue is a blocker, missed planted problem major, false alarm minor; pass = 0 blockers and >= 85% after sign-off). Post-deploy loop: `make override INV=<id> LABEL=pay|hold PROBLEM=<type>` (`ledgeclose/feedback.py`) copies the invoice and every record it touches into `data/regressions/<case>/` with the controller's label, and `make eval` (`eval/run_all.py`) scores every regression case on every run.
-- Proof: `make eval` prints `1/1 sets pass` (stand-in, 0 blockers); hard set 0 blockers, `pass: true`; 81 unit tests pass.
+- Proof: `make eval` prints `1/1 sets pass` (stand-in, 0 blockers); hard set 0 blockers, `pass: true`; stress tests 51 / 51; all unit tests pass (`make test`).
 - Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`; `make test`.
 - Not yet: no controller override has been recorded yet, so the regression folder is empty; no production monitoring beyond the per-run trace.
 
