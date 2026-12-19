@@ -27,3 +27,6 @@ Dockerfile
 .dockerignore
 node_modules/
 .DS_Store
+
+# cash close output staged by deploy_lambda.sh CASH_OUT=<dir>; served on the Cash screens
+!cash_snapshot/

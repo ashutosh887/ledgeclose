@@ -34,6 +34,9 @@ RUN python scripts/make_practice.py --out /app/data/standin
 RUN LEDGECLOSE_OFFLINE=1 LEDGECLOSE_DATA=/app/data/standin LEDGECLOSE_OUT=/app/seed/ui LEDGECLOSE_TRACES=/app/seed/traces \
     python -c "from ledgeclose import app; app.ensure_run()"
 
+# cash close output, if the deploy staged one (cash_snapshot/ is empty in git); writable so explanations can be saved
+COPY --chown=10001:10001 cash_snapshot/ /app/cash/
+
 RUN useradd --create-home --uid 10001 app \
  && mkdir -p /app/out /app/traces \
  && chown -R app:app /app/out /app/traces
@@ -43,6 +46,7 @@ ENV LEDGECLOSE_DATA=/app/data/standin \
     LEDGECLOSE_OUT=/app/out/ui \
     LEDGECLOSE_TRACES=/app/traces \
     LEDGECLOSE_SEED=/app/seed \
+    LEDGECLOSE_CASH_OUT=/app/cash \
     LEDGECLOSE_BUDGET_USD=1 \
     AWS_REGION=us-east-1 \
     AWS_DEFAULT_REGION=us-east-1 \

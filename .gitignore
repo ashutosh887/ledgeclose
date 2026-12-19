@@ -14,3 +14,5 @@ AGENTS.md
 out/
 .python-version
 web/node_modules/
+cash_snapshot/*
+!cash_snapshot/.gitkeep

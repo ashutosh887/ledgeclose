@@ -4,6 +4,7 @@
 #
 # Required env: RESOURCE_PREFIX, PROJECT_TAG_KEY, PROJECT_TAG_VALUE
 # Optional env: IMAGE_TAG (default: UTC timestamp), SKIP_BUILD=1 (reuse a pushed IMAGE_TAG), APP_OFFLINE=1,
+#               CASH_OUT=<dir> (a cash close output folder to serve on the Cash screens; staged for the build only),
 #               APP_BUDGET_USD (default 1), AWS_RESOURCES_FILE (default out/aws_resources.json)
 set -euo pipefail
 
@@ -30,7 +31,8 @@ AWS_RESOURCES_FILE="${AWS_RESOURCES_FILE:-$ROOT/out/aws_resources.json}"
 TAGS="${PROJECT_TAG_KEY}=${PROJECT_TAG_VALUE}"
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+CASH_STAGE="$ROOT/cash_snapshot"
+trap 'rm -rf "$TMP"; find "$CASH_STAGE" -mindepth 1 ! -name .gitkeep -delete 2>/dev/null || true' EXIT
 
 # ------------------------------------------------------------------ managed guard ids (no account id)
 AVP_STORE_ID="" AVP_NAMESPACE="" GUARDRAIL_ID="" GUARDRAIL_VERSION="" AWS_RESOURCES_JSON=""
@@ -76,6 +78,15 @@ if [ "${SKIP_BUILD:-0}" = 1 ]; then
 else
   command -v docker >/dev/null || die "docker not found (or SKIP_BUILD=1 with IMAGE_TAG)"
   aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+  find "$CASH_STAGE" -mindepth 1 ! -name .gitkeep -delete 2>/dev/null || true
+  if [ -n "${CASH_OUT:-}" ]; then
+    [ -f "$CASH_OUT/summary.json" ] || die "CASH_OUT=$CASH_OUT has no summary.json (run the cash close first)"
+    mkdir -p "$CASH_STAGE"
+    for f in summary.json sources.json orders.csv hops.csv explanations.json; do
+      [ -f "$CASH_OUT/$f" ] && cp "$CASH_OUT/$f" "$CASH_STAGE/"
+    done
+    log "serving cash close output from $CASH_OUT ($(du -sh "$CASH_STAGE" | cut -f1))"
+  fi
   log "building linux/amd64 image and pushing ${IMAGE_TAG}"
   docker buildx build --platform linux/amd64 --provenance=false -t "$IMAGE_URI" --push "$ROOT"
 fi
