@@ -135,7 +135,7 @@ Set `LEDGECLOSE_OFFLINE=1` to skip every model call (code-only path, model fallb
 
 ## Results
 
-Both sets are synthetic and we wrote them. The organiser's Close practice data was not available, so we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). The same person wrote that set and the detectors, so we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
+Both sets are synthetic and we wrote them. The Track 06 pack covers order to cash (sales, OMS, gateways, COD, store cash, bank statements) and has no vendor invoices, purchase orders, goods receipts or labels, so for the payables side we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). The same person wrote that set and the detectors, so we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
 
 | metric | Iteration 0, stand-in | current, stand-in | Iteration 0, hard set | current, hard set |
 |---|---|---|---|---|
