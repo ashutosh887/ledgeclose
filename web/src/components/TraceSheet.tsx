@@ -68,7 +68,7 @@ function StepRow({ s, last }: { s: TraceStep; last: boolean }) {
           <div className="mt-2 space-y-2">
             <div className="flex items-center gap-2">
               <Verdict allowed={!!s.output.allowed}>{s.output.allowed ? "Allowed" : "Denied"}</Verdict>
-              <span className="text-xs text-muted-foreground">Cedar decides from facts the checks produced, not from model text</span>
+              <span className="text-xs text-muted-foreground">Cedar decides from facts the checks produced. It never reads model text.</span>
             </div>
             {Array.isArray(s.output.reasons) && (s.output.reasons as string[]).length > 0 && (
               <div className="flex flex-wrap gap-1">
@@ -221,7 +221,7 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
                       <>
                         <div className="mt-2 text-[12px] font-medium">{draft.subject}</div>
                         <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-muted/60 p-3 text-[12px] leading-5">{draft.text}</pre>
-                        <p className="mt-2 text-[11px] text-muted-foreground">Templated from the check facts, not written by a model. A draft: never sent to the vendor from here; the preview goes only to the controller's address.</p>
+                        <p className="mt-2 text-[11px] text-muted-foreground">Filled from a template with the check facts. No model writes it. This screen never sends it to the vendor; the preview goes only to the controller's address.</p>
                       </>
                     )}
                   </div>

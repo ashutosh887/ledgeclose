@@ -65,7 +65,7 @@ export default function Signoff() {
 
   return (
     <>
-    <PageHeader title="Sign-off queue" meta="Invoices that passed every check but sit above the auto-pay limit. A controller signs; the pay guard still decides each payment." />
+    <PageHeader title="Sign-off queue" meta="Invoices that passed every check but are above the auto-pay limit. A controller signs, then the pay guard still decides each payment." />
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <Panel
         className="xl:col-span-8"
@@ -145,7 +145,7 @@ export default function Signoff() {
               Sign and release
             </Button>
             <p className="text-[11.5px] leading-4 text-muted-foreground">
-              Your signature is recorded, then the close re-runs with these ids as approvals. The Cedar guard still decides each payment; signing cannot override a failed check.
+              The close records your signature and re-runs with these ids as approvals. The Cedar guard still decides each payment. A signature cannot override a failed check.
             </p>
           </div>
         </Panel>
@@ -157,7 +157,7 @@ export default function Signoff() {
               Email the close report
             </Button>
             <p className="text-[11.5px] leading-4 text-muted-foreground">
-              Sends counts, amounts, the top holds and the first 10 sign-off items to the controller's address. Each item has single-use Approve and Reject links; an approval goes through this same sign-off and the guard still decides.
+              Sends counts, amounts, the top holds and the first 10 sign-off items to the controller's address. Each item has single-use Approve and Reject links. An approval from email goes through this same sign-off, and the guard still decides.
             </p>
           </div>
         </Panel>

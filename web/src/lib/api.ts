@@ -312,6 +312,11 @@ export const api = {
   vendorDraft: (id: string) => request<VendorDraft>(`/api/email/vendor-draft/${encodeURIComponent(id)}`),
   vendorDraftPreview: (id: string) => request<EmailSend>(`/api/email/vendor-draft/${encodeURIComponent(id)}/send-preview`, { method: "POST" }),
   summary: () => request<Summary>("/api/summary"),
+  /** One request for the first page load: summary, exceptions, breakdown, intercompany and cash summary. */
+  boot: () => request<{
+    summary: Summary | null; exceptions: Exceptions | null; breakdown: Breakdown | null; intercompany: Intercompany | null
+    cash: CashSummary | null; errors?: Record<string, { status: number; detail: string }>
+  }>("/api/boot").then((b) => ({ ...b, cash: b.cash ? normalizeCash(b.cash) : null })),
   exceptions: () => request<Exceptions>("/api/exceptions"),
   breakdown: () => request<Breakdown>("/api/breakdown"),
   intercompany: () => request<Intercompany>("/api/intercompany"),

@@ -11,6 +11,11 @@ import { hashFor, type Go, type ScreenId } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PageHeader, Panel } from "@/components/bits"
 
 /* ---------------------------------------------------------------- content */
@@ -108,9 +113,9 @@ type AskAnswer = { answer: string; grounded?: boolean; model?: string | null; la
 function TryResult({ children, busy }: { children?: ReactNode; busy?: boolean }) {
   if (!busy && !children) return null
   return (
-    <div className="rounded-md border bg-muted/40 px-3 py-2 text-[12.5px] leading-5" aria-live="polite">
-      {busy ? <span className="inline-flex items-center gap-2 text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Working…</span> : children}
-    </div>
+    <Card size="sm" className="bg-muted/40 text-[12.5px] leading-5" aria-live="polite">
+      <CardContent>{busy ? <span className="inline-flex items-center gap-2 text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Working…</span> : children}</CardContent>
+    </Card>
   )
 }
 
@@ -140,13 +145,13 @@ function Lightbox({ index, onIndex }: { index: number | null; onIndex: (i: numbe
                 <DialogDescription className="text-[12px]">{index! + 1} of {n}. Left and right arrow keys step through; Esc closes.</DialogDescription>
               </div>
               <div className="flex shrink-0 gap-1">
-                <Button variant="outline" size="icon-sm" aria-label="Previous screenshot" onClick={() => step(-1)}><ChevronLeft /></Button>
-                <Button variant="outline" size="icon-sm" aria-label="Next screenshot" onClick={() => step(1)}><ChevronRight /></Button>
+                <Tooltip><TooltipTrigger render={<Button variant="outline" size="icon-sm" aria-label="Previous screenshot" onClick={() => step(-1)} />}><ChevronLeft /></TooltipTrigger><TooltipContent>Previous (left arrow)</TooltipContent></Tooltip>
+                <Tooltip><TooltipTrigger render={<Button variant="outline" size="icon-sm" aria-label="Next screenshot" onClick={() => step(1)} />}><ChevronRight /></TooltipTrigger><TooltipContent>Next (right arrow)</TooltipContent></Tooltip>
               </div>
             </div>
-            <div className="min-h-0 overflow-auto rounded-md border bg-muted/30">
+            <ScrollArea className="h-[min(78dvh,760px)] rounded-md border bg-muted/30">
               <img src={`help/${s.id}.webp`} alt={s.caption} className="block h-auto w-full" />
-            </div>
+            </ScrollArea>
           </>
         )}
       </DialogContent>
@@ -218,7 +223,7 @@ export default function Help({ go }: { go: Go }) {
         meta="What LedgeClose does, every feature with a way to try it, the AWS services behind it, and the words a reviewer will meet."
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_200px]">
-        <div className="grid min-w-0 gap-10">
+        <div className="grid min-w-0 gap-8">
           <section id="what" aria-labelledby="what-h" className="grid gap-3 scroll-mt-20">
             <h2 id="what-h" className="text-[17px] font-semibold tracking-tight">What it does</h2>
             <p className="max-w-[72ch] text-[14.5px] leading-7">
@@ -231,27 +236,33 @@ export default function Help({ go }: { go: Go }) {
             </p>
             {facts && (
               <ul className="flex flex-wrap gap-2 text-[12.5px]">
-                {facts.map((f) => <li key={f} className="num rounded-full border bg-card px-3 py-1">{f}</li>)}
+                {facts.map((f) => <li key={f}><Badge variant="outline" className="num h-auto px-2.5 py-1 text-[12.5px] font-normal">{f}</Badge></li>)}
               </ul>
             )}
           </section>
 
+          <Separator />
           <section id="steps" aria-labelledby="steps-h" className="grid gap-4 scroll-mt-20">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="steps-h" className="text-[17px] font-semibold tracking-tight">How a run works</h2>
               <Button variant="link" size="sm" className="h-auto p-0" onClick={() => go("flow")}>See it with this run's numbers</Button>
             </div>
-            <ol className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-5">
+            <ol className="grid gap-3 md:grid-cols-5">
               {STEPS.map((s, i) => (
-                <li key={s.title} className="grid content-start gap-1.5 bg-card p-4">
-                  <span className="num text-[12px] text-muted-foreground">Step {i + 1}</span>
-                  <span className="text-[14px] font-semibold leading-5">{s.title}</span>
-                  <span className="text-[12.5px] leading-5 text-muted-foreground">{s.body}</span>
+                <li key={s.title} className="grid">
+                  <Card size="sm" className="gap-1.5">
+                    <CardHeader>
+                      <span className="num text-[12px] text-muted-foreground">Step {i + 1}</span>
+                      <CardTitle className="text-[14px] leading-5">{s.title}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-[12.5px] leading-5 text-muted-foreground">{s.body}</CardContent>
+                  </Card>
                 </li>
               ))}
             </ol>
           </section>
 
+          <Separator />
           <section id="features" aria-labelledby="features-h" className="grid gap-4 scroll-mt-20">
             <h2 id="features-h" className="text-[17px] font-semibold tracking-tight">Features</h2>
             <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
@@ -259,14 +270,15 @@ export default function Help({ go }: { go: Go }) {
                 const Icon = f.icon
                 const res = f.trigger === "ask" ? askRes : f.trigger === "force" ? forceRes : null
                 return (
-                  <article key={f.title} className="grid content-start gap-3 rounded-lg border bg-card p-4">
-                    <div className="flex items-start gap-3">
+                  <Card key={f.title} className="gap-3">
+                    <CardHeader className="flex items-start gap-3">
                       <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-foreground"><Icon className="size-4" /></span>
                       <div className="min-w-0">
-                        <h3 className="text-[14px] font-semibold leading-5">{f.title}</h3>
-                        <p className="text-[12px] text-muted-foreground">Where: {f.where}</p>
+                        <CardTitle className="text-[14px] leading-5"><h3>{f.title}</h3></CardTitle>
+                        <CardDescription className="text-[12px]">Where: {f.where}</CardDescription>
                       </div>
-                    </div>
+                    </CardHeader>
+                    <CardContent className="grid flex-1 content-start gap-3">
                     <p className="text-[13px] leading-5">{f.does}</p>
                     <div className="mt-auto flex flex-wrap items-center gap-2">
                       <Button variant="outline" size="sm" render={<a href={hashFor(f.id)} />} onClick={(e) => { e.preventDefault(); go(f.id) }}>Open</Button>
@@ -309,12 +321,14 @@ export default function Help({ go }: { go: Go }) {
                         )}
                       </TryResult>
                     )}
-                  </article>
+                    </CardContent>
+                  </Card>
                 )
               })}
             </div>
           </section>
 
+          <Separator />
           <section id="screens" aria-labelledby="screens-h" className="grid gap-4 scroll-mt-20">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="screens-h" className="text-[17px] font-semibold tracking-tight">Screenshots</h2>
@@ -323,21 +337,20 @@ export default function Help({ go }: { go: Go }) {
             <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-4">
               {SHOTS.map((s, i) => (
                 <li key={s.id}>
-                  <button
-                    type="button"
-                    onClick={() => setShot(i)}
-                    className="group grid w-full gap-2 rounded-lg border bg-card p-2 text-left outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="block aspect-[16/10] overflow-hidden rounded-md border bg-muted">
-                      <img src={`help/${s.id}.webp`} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" />
-                    </span>
-                    <span className="px-1 pb-1 text-[12px] leading-4">{s.caption}</span>
-                  </button>
+                  <Card size="sm" className="gap-2 p-0 transition-colors hover:border-foreground/30 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+                    <button type="button" onClick={() => setShot(i)} aria-label={`Enlarge: ${s.caption}`} className="grid cursor-pointer gap-2 p-2 text-left outline-none">
+                      <span className="block aspect-[16/10] overflow-hidden rounded-sm border bg-muted">
+                        <img src={`help/${s.id}.webp`} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" />
+                      </span>
+                      <span className="px-1 pb-1 text-[12px] leading-4">{s.caption}</span>
+                    </button>
+                  </Card>
                 </li>
               ))}
             </ul>
           </section>
 
+          <Separator />
           <section id="aws" aria-labelledby="aws-h" className="grid gap-4 scroll-mt-20">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="aws-h" className="text-[17px] font-semibold tracking-tight">AWS services</h2>
@@ -358,6 +371,7 @@ export default function Help({ go }: { go: Go }) {
             </Panel>
           </section>
 
+          <Separator />
           <section id="glossary" aria-labelledby="glossary-h" className="grid gap-4 scroll-mt-20">
             <h2 id="glossary-h" className="text-[17px] font-semibold tracking-tight">Glossary</h2>
             <dl className="grid gap-x-8 gap-y-4 md:grid-cols-2">

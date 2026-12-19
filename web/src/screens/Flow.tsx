@@ -7,6 +7,8 @@ import { fmtInt, fmtMs, fmtUSD } from "@/lib/format"
 import { hashFor, type Go, type ScreenId } from "@/lib/nav"
 import { Dot, PageHeader, Panel } from "@/components/bits"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 type StepAgg = {
@@ -137,17 +139,19 @@ function Legend({ items }: { items: [string, string][] }) {
 
 function SrTable({ caption, rows }: { caption: string; rows: [string, ReactNode][] }) {
   return (
-    <details className="mt-3 text-[12.5px]">
-      <summary className="cursor-pointer text-muted-foreground">Show as a table</summary>
-      <table className="mt-2 w-full">
-        <caption className="sr-only">{caption}</caption>
-        <tbody>
-          {rows.map(([k, v]) => (
-            <tr key={k} className="border-b last:border-0"><th scope="row" className="py-1 pr-4 text-left font-normal text-muted-foreground">{k}</th><td className="num py-1 text-right">{v}</td></tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
+    <Collapsible className="mt-3 text-[12.5px]">
+      <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" />}>Show as a table</CollapsibleTrigger>
+      <CollapsibleContent>
+        <Table className="mt-2 text-[12.5px]">
+          <caption className="sr-only">{caption}</caption>
+          <TableBody>
+            {rows.map(([k, v]) => (
+              <TableRow key={k}><TableHead scope="row" className="h-8 font-normal text-muted-foreground">{k}</TableHead><TableCell className="num py-1 text-right">{v}</TableCell></TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

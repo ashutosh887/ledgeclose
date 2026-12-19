@@ -24,6 +24,23 @@ export function RunProvider({ children }: { children: ReactNode }) {
   })
   const reload = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }))
+    // Fast path: one request (one Lambda instance) for everything the first screen needs.
+    if (!(import.meta.env.DEV && localStorage.getItem("ledgeclose-fixture") === "1")) {
+      try {
+        const b = await api.boot()
+        if (b.summary && b.exceptions && b.breakdown && b.intercompany) {
+          const ce = b.errors?.cash
+          setState({
+            summary: b.summary, exceptions: b.exceptions, breakdown: b.breakdown, ic: b.intercompany,
+            cash: b.cash, cashNotRun: !b.cash && (!ce || ce.status === 404), cashError: ce && ce.status !== 404 ? ce.detail : null,
+            error: null, loading: false,
+          })
+          return
+        }
+      } catch {
+        /* older server or a partial failure: fall back to the separate calls below */
+      }
+    }
     const cashP = cashApi()
       .then((c) => c.summary())
       .then(

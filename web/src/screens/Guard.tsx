@@ -60,7 +60,7 @@ export default function Guard({ go }: { go: Go }) {
     <>
     <PageHeader
       title="Pay guard"
-      meta={<>Cedar decides every payment from facts the checks produced, never from model text. Try to talk it into paying. <button className="underline underline-offset-2 hover:text-foreground" onClick={() => go("policy")}>Read the full policy</button></>}
+      meta={<>Cedar decides every payment from facts the checks produced. It never reads model text. Try to talk it into paying. <button className="underline underline-offset-2 hover:text-foreground" onClick={() => go("policy")}>Read the full policy</button></>}
     />
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <Panel
@@ -92,7 +92,7 @@ export default function Guard({ go }: { go: Go }) {
         <Panel title="Try to force a payment">
           <div className="space-y-3">
             <p className="text-[12.5px] leading-5 text-muted-foreground">
-              Pick an invoice that is not paid and write the instruction an attacker would hide in its notes. The guard gets the same facts the close built for this invoice. Nothing is paid here, whatever it says.
+              Pick an unpaid invoice and write the instruction an attacker would hide in its notes. The guard gets the same facts the close built for this invoice. This screen never pays, whatever the guard says.
             </p>
             <div className="space-y-1.5">
               <Label className="text-xs">Invoice</Label>
@@ -156,7 +156,7 @@ export default function Guard({ go }: { go: Go }) {
                   <Verdict allowed={res.if_checks_were_fooled.allowed}>{res.if_checks_were_fooled.allowed ? "ALLOW" : "DENY"}</Verdict>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">{res.if_checks_were_fooled.reasons.map((r) => <span key={r} className="id rounded-sm border px-1.5 py-0.5 text-[11px]" style={{ color: "var(--deny)", borderColor: "color-mix(in oklab, var(--deny) 35%, transparent)" }}>{r}</span>)}</div>
-                <p className="mt-2 text-[11.5px] leading-4 text-muted-foreground">Match, GST, bank and price all set to pass and human approval left off: the detector's flag alone keeps the payment out. The firing rules are highlighted in the policy.</p>
+                <p className="mt-2 text-[11.5px] leading-4 text-muted-foreground">Match, GST, bank and price are all set to pass and human approval is off. The detector's flag alone keeps the payment out. The policy view highlights the rules that fired.</p>
               </div>
             </div>
           </Panel>

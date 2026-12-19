@@ -203,3 +203,13 @@
   .enter, .enter-2, .enter-3 { animation: none; }
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }
+
+/* Everything clickable shows a pointer (Tailwind v4 resets buttons to the default cursor). */
+@layer base {
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a[href], summary, select, label[for],
+  [role="option"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="checkbox"],
+  [data-slot="select-trigger"], [data-slot="dropdown-menu-trigger"], [cmdk-item], tr[data-clickable], .cursor-pointer-row {
+    cursor: pointer;
+  }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+}

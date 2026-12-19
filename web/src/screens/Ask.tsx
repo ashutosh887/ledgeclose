@@ -132,7 +132,7 @@ export default function AskScreen({ go }: { go: Go }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Ask the close"
-        meta={<>Questions answered from this run's outputs by read-only tools. Every number is checked against what the tools returned. <Lock className="inline size-3.5 align-[-2px]" /> No tool here can pay, release or sign anything.</>}
+        meta={<>Answers come from this run's outputs through read-only tools. Code checks every number against what the tools returned. <Lock className="inline size-3.5 align-[-2px]" /> No tool here can pay, release or sign anything.</>}
       />
       <Card>
         <CardContent className="grid gap-4 p-0">
