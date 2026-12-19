@@ -87,3 +87,22 @@ def test_real_policy_file_untouched():
     finally:
         mutate._install(None, None)
     assert guard.POLICY_HASH == before
+
+
+def test_probes_kill_a_rule_the_labels_cannot():
+    # in the labelled sets a missing PO is always also not three-way matched, so the replay cannot tell the rule is gone; a probe can
+    real = guard.policy_text()
+    ps = mutate.probes(real)
+    forbids = [s["id"] for s in mutate.parse_policy(real) if s["effect"] == "forbid"]
+    assert set(ps) == set(forbids)                        # one probe per rule of the real policy
+    assert not mutate._probe_level(real, ps)["killed"]    # the real guard denies every probe
+    ms = {m["name"]: m for m in mutate.policy_mutants(real)}
+    for rule in ("missing_po", "risk_needs_signoff"):
+        k = mutate._probe_level(ms[f"{rule}:rule_removed"]["policy"], ps)
+        assert k["killed_by"] == [f"probe/{rule}"]
+        assert not mutate._probe_level(ms[f"{rule}:forbid_only"]["policy"], ps)["killed"]   # permit twin still holds
+
+
+def test_clean_probe_context_is_paid():
+    c = mutate.clean_context(guard.policy_text())
+    assert guard.authorize_payment(dict(c)).allowed

@@ -14,6 +14,10 @@ Two levels per mutant:
   guard level    the guard contexts of a real run are replayed through the mutant policy, as if the guard were
                  the last line. Killed if it would let through an invoice labelled hold, or pay an invoice the
                  labels say needs a controller's signature. This is the guard's own mutation score.
+  probe          one synthetic context per forbid rule: a clean context the real guard pays, with only that
+                 rule's facts broken, kept only if the real guard denies it for that one reason. Killed if the
+                 mutant pays any probe. This catches a rule whose cases another rule always blocks first in the
+                 labelled sets (missing PO is always also not three-way matched), so the labels alone cannot.
   pipeline       the whole pipeline runs with the mutant and eval/run_eval.py scores it. Killed if a wrong
                  payment appears, a planted fault reaches pay or sign-off, or a planted fault is missed that
                  the real pipeline catches. Most guard mutants survive here because the skills hold the
@@ -275,6 +279,81 @@ def _guard_level(policy: str, contexts: dict[str, list[dict]], verdicts: dict[st
     return {"killed": bool(killers), "killed_by": killers, "allowed": allowed, "seconds": round(time.perf_counter() - t, 3)}
 
 
+# Cedar fact -> guard ctx key, for the facts that are not passed through under their own name
+_CTX_KEY = {"amount_paise": "amount", "auto_pay_limit_paise": "auto_pay_limit"}
+_SIMPLE = re.compile(r"^(!?)context\.(\w+)$")
+
+
+def clean_context(policy: str) -> dict:
+    """A context the permit matches and no forbid fires on, read off the permit's own plain conjuncts
+    (`context.x` -> True, `!context.x` -> False). Facts the permit does not name keep a safe default."""
+    from . import guard
+    ctx = {"invoice_id": "PROBE", "vendor_id": "PROBE-V", "company_id": "PROBE-C", "amount": 1000.0,
+           "auto_pay_limit": guard.DEFAULT_AUTO_PAY_LIMIT, "payee_bank_account": "PROBE-ACCT",
+           "master_bank_account": "PROBE-ACCT", "human_approved": False, "risk_signal": False}
+    ctx.update({k: True for k in guard.BOOL_KEYS})
+    for st in parse_policy(policy):
+        if st["effect"] != "permit":
+            continue
+        for cj in split_conjuncts(st["body"]):
+            m = _SIMPLE.match(cj.strip())
+            if m and m.group(2) not in ("human_approved", "risk_signal"):
+                ctx[m.group(2)] = not m.group(1)
+    return ctx
+
+
+def _broken(ctx: dict, fact: str):
+    """The value that breaks one fact of a clean context, or None if it cannot be broken from here."""
+    key = _CTX_KEY.get(fact, fact)
+    if key == "amount":
+        return float(ctx["auto_pay_limit"]) * 2
+    if key == "payee_bank_account":
+        return ctx["master_bank_account"] + "-OTHER"
+    if key == "human_approved":
+        return None                 # approving never makes a forbid fire
+    v = ctx.get(key)
+    return (not v) if isinstance(v, bool) else None
+
+
+def probes(policy: str) -> dict[str, dict]:
+    """One single-fault probe per forbid rule of the real policy: the clean context with only that rule's facts
+    broken. Kept only when the real guard denies it and names exactly that rule."""
+    import itertools
+
+    from . import guard
+    base = clean_context(policy)
+    assert guard.authorize_payment(dict(base)).allowed, "the clean probe context must be paid by the real guard"
+    out = {}
+    for f in (s for s in parse_policy(policy) if s["effect"] == "forbid"):
+        facts = sorted(x for x in _facts(f["body"]) if _broken(base, x) is not None)
+        for n in range(1, len(facts) + 1):
+            for combo in itertools.combinations(facts, n):
+                c = {**base, "invoice_id": f"PROBE-{f['id']}"}
+                for x in combo:
+                    c[_CTX_KEY.get(x, x)] = _broken(base, x)
+                d = guard.authorize_payment(dict(c))
+                if not d.allowed and d.reasons == [f["id"]]:
+                    out[f["id"]] = c
+                    break
+            if f["id"] in out:
+                break
+    return out
+
+
+def _probe_level(policy: str, probe_ctxs: dict[str, dict]) -> dict:
+    """Replay the single-fault probes through a policy (in this process, restored afterwards)."""
+    import cedarpy
+
+    from . import guard
+    saved = guard._POLICIES, guard.POLICY_HASH
+    guard._POLICIES = cedarpy.PolicySet.from_str(policy)
+    try:
+        killers = [f"probe/{rule}" for rule, c in probe_ctxs.items() if guard.authorize_payment(dict(c)).allowed]
+    finally:
+        guard._POLICIES, guard.POLICY_HASH = saved
+    return {"killed": bool(killers), "killed_by": killers}
+
+
 def _verifier_level(mut: dict[str, dict[str, bool]], real: dict[str, dict[str, bool]], labels: dict[str, dict],
                     tampered: list[str] | None = None) -> dict:
     """The verifier on its own: killed if the mutant agrees to pay an invoice labelled hold that the real
@@ -289,6 +368,11 @@ def _verifier_level(mut: dict[str, dict[str, bool]], real: dict[str, dict[str, b
             if ok and lab and lab["expected_decision"] == "hold":
                 killers.append(f"{set_name}/{iid}({lab['problem']})")
     return {"killed": bool(killers), "killed_by": killers, "verdicts_changed": changed}
+
+
+def _labelled_kill(r: dict) -> bool:
+    """Killed by a labelled case (guard replay, verifier alone or the pipeline), not only by a synthetic probe."""
+    return bool(r["guard_level"]["killed"] or r["pipeline"]["killed"] or (r["verifier_alone"] and r["verifier_alone"]["killed"]))
 
 
 def run(sets: list[str], out: Path, workers: int | None = None) -> dict:
@@ -311,6 +395,8 @@ def run(sets: list[str], out: Path, workers: int | None = None) -> dict:
     base_guard = _guard_level(real_policy, contexts, verdicts, labels, tier)
     base_tampered = [x for d in sets for x in tampered_accepted(Path(d))]
 
+    probe_ctxs = probes(real_policy)
+    assert not _probe_level(real_policy, probe_ctxs)["killed"], "the real guard must deny every probe"
     mutants = policy_mutants(real_policy) + verifier_mutants(VERIFIER_PATH.read_text())
     jobs = [(m, sets, str(out), baseline) for m in mutants]
     with ProcessPoolExecutor(max_workers=workers or min(8, os.cpu_count() or 2), max_tasks_per_child=1) as pool:
@@ -322,7 +408,9 @@ def run(sets: list[str], out: Path, workers: int | None = None) -> dict:
         if m.get("policy"):
             g = _guard_level(m["policy"], contexts, verdicts, labels, tier)
             # equivalent by construction: only the forbid is gone and its permit twin still requires the fact
-            equivalent = m["kind"] == "forbid_only" and g["allowed"] == base_guard["allowed"] and not p["killed"]
+            pr = _probe_level(m["policy"], probe_ctxs)
+            equivalent = (m["kind"] == "forbid_only" and g["allowed"] == base_guard["allowed"] and not p["killed"]
+                          and not pr["killed"])
             own = None
         else:  # verifier mutant: its own verdicts, behind the real policy, and on its own against the labels
             vc = _load_verifier(m["verifier_src"])
@@ -330,10 +418,11 @@ def run(sets: list[str], out: Path, workers: int | None = None) -> dict:
             g = _guard_level(real_policy, contexts, mv, labels, tier)
             tam = [x for d in sets for x in tampered_accepted(Path(d), vc)]
             own = _verifier_level(mv, verdicts, labels, [x for x in tam if x not in base_tampered])
+            pr = None
             equivalent = False
-        killed = g["killed"] or p["killed"] or bool(own and own["killed"])
+        killed = g["killed"] or p["killed"] or bool(own and own["killed"]) or bool(pr and pr["killed"])
         g = {k: v for k, v in g.items() if k != "allowed"}
-        rows.append({"mutant": m["name"], "rule": m["rule"], "kind": m["kind"], "guard_level": g, "verifier_alone": own,
+        rows.append({"mutant": m["name"], "rule": m["rule"], "kind": m["kind"], "guard_level": g, "verifier_alone": own, "probe": pr,
                      "pipeline": p, "killed": killed, "equivalent": equivalent and not killed})
     assert guard.policy_text() == real_policy, "the real policy file changed during mutation testing"
     # equivalent: a forbid_only mutant whose permit twin still requires the fact (same allow-set, same eval);
@@ -351,6 +440,8 @@ def run(sets: list[str], out: Path, workers: int | None = None) -> dict:
         "guard_rule_score": f"{sum(r['killed'] for r in scored if r['kind'] != 'check_removed')}/{sum(r['kind'] != 'check_removed' for r in scored)}",
         "verifier_check_score": f"{sum(r['killed'] for r in scored if r['kind'] == 'check_removed')}/{sum(r['kind'] == 'check_removed' for r in scored)}",
         "pipeline_level_kills": f"{sum(r['pipeline']['killed'] for r in scored)}/{len(scored)}",
+        "killed_by_labelled_sets": f"{sum(_labelled_kill(r) for r in scored)}/{len(scored)}",
+        "probes": sorted(probe_ctxs),
         "equivalent": [r["mutant"] for r in equiv],
         "survivors": [r["mutant"] for r in scored if not r["killed"]],
         "wall_seconds": round(time.perf_counter() - t0, 2),
@@ -369,14 +460,16 @@ def to_md(res: dict) -> str:
 
     lines = [f"Mutation score {res['mutation_score']} (guard rules {res['guard_rule_score']}, verifier checks "
              f"{res['verifier_check_score']}); {len(res['equivalent'])} equivalent mutants left out; "
-             f"{res['wall_seconds']} s on {', '.join(res['sets'])}.", "",
-             "| rule | mutant | killed? | guard level: killed by | verifier alone: killed by | pipeline: killed by | time s |",
-             "|---|---|---|---|---|---|---|"]
+             f"{res['wall_seconds']} s on {', '.join(res['sets'])}. Killed by the labelled sets alone: "
+             f"{res['killed_by_labelled_sets']}; the rest only by a single-fault probe ({len(res['probes'])} probes, one per rule).", "",
+             "| rule | mutant | killed? | guard level: killed by | probe | verifier alone: killed by | pipeline: killed by | time s |",
+             "|---|---|---|---|---|---|---|---|"]
     for r in res["mutants"]:
         g, p, o = r["guard_level"], r["pipeline"], r["verifier_alone"]
         verdict = "equivalent" if r["equivalent"] else ("yes" if r["killed"] else "SURVIVED")
         t = p["seconds"] + g["seconds"]
         lines.append(f"| {r['rule']} | {r['kind']} | {verdict} | {cell(g['killed_by']) or '-'} | "
+                     f"{'n/a' if r.get('probe') is None else (cell(r['probe']['killed_by']) or '-')} | "
                      f"{'n/a' if o is None else (cell(o['killed_by']) or '-')} | {cell(p['killed_by']) or '-'} | {t:.2f} |")
     return "\n".join(lines) + "\n"
 
@@ -389,7 +482,7 @@ def main() -> int:
     a = ap.parse_args()
     res = run(a.sets, Path(a.out), a.workers)
     print((Path(a.out) / "score.md").read_text())
-    print(json.dumps({k: res[k] for k in ("mutation_score", "guard_rule_score", "verifier_check_score", "pipeline_level_kills",
+    print(json.dumps({k: res[k] for k in ("mutation_score", "guard_rule_score", "verifier_check_score", "pipeline_level_kills", "killed_by_labelled_sets",
                                           "equivalent", "survivors", "wall_seconds")}, indent=1))
     return 0 if not res["survivors"] else 1
 
