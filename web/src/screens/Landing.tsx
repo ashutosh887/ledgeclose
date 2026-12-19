@@ -12,7 +12,7 @@ import { CountUp } from "@/components/bits"
 const PROOF: { value: string; label: string; sub: string; color?: string }[] = [
   { value: "0", label: "wrong payments", sub: "on both labelled sets, live and offline", color: "var(--pay)" },
   { value: "153 / 153", label: "planted AP problems caught", sub: "blind hard set, written without reading the detectors" },
-  { value: "208 / 208", label: "planted cash faults caught", sub: "with 0 false alarms" },
+  { value: "238 / 238", label: "planted cash faults caught", sub: "with 0 false alarms" },
   { value: "374 / 374", label: "signed payment receipts verified", sub: "by make audit; every tampered receipt fails" },
 ]
 
@@ -43,7 +43,7 @@ const DIFFERENT: Diff[] = [
     title: "Evals with planted faults",
     body: "We plant faults in the data and the close has to find them. A flag on a clean record counts as a false alarm.",
     figure: [
-      { value: "208 / 208", label: "cash faults caught, 0 false alarms" },
+      { value: "238 / 238", label: "cash faults caught, 0 false alarms" },
       { value: "153 / 153", label: "AP hard set caught, 0 wrong payments" },
     ],
   },
@@ -95,7 +95,7 @@ const FLOW: { title: string; items: string }[] = [
 ]
 
 const RUBRIC: { id: string; title: string; proof: string }[] = [
-  { id: "P1", title: "Job to be done", proof: "Payables, cash and intercompany close in one run. 0 wrong payments; 193,025 Track 06 orders traced in 36 s; books balance for every company." },
+  { id: "P1", title: "Job to be done", proof: "Payables, cash and intercompany close in one run. 0 wrong payments; 194,651 Track 06 orders traced in 53 s; books balance for every company." },
   { id: "P2", title: "Skills and context graph", proof: "Eight code skills and two model skills over a networkx graph of the group's records, plus a payment memory that persists between runs. No single large prompt." },
   { id: "P3", title: "Verification, evals, post-deploy loop", proof: "A verifier separate from the model checks every payment. Evals on two sets are scored by severity tier, and the cash eval uses planted faults. Controller overrides become regression cases. New rules ship only through a gated rule factory. A CloudWatch alarm fires on any wrong payment." },
   { id: "P4", title: "Actions, guard models, HITL", proof: "Every payment receipt is signed with Ed25519 and can be audited from the raw data alone. 374 / 374 pass and every tampered receipt fails. The Cedar policy runs in two engines, a Bedrock Guardrail screens invoice text and the executor pays only on a signed single-use allow. Injected instructions are denied even with every check faked to pass. The controller signs off only on exceptions." },

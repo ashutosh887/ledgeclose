@@ -355,7 +355,7 @@ HELP_MD = REPO / "docs" / "HELP.md"
 def help_page() -> HTMLResponse:
     """docs/HELP.md rendered: the one-page source of truth, kept in step with every change."""
     from markdown_it import MarkdownIt
-    body = MarkdownIt("commonmark").enable("table").render(HELP_MD.read_text()) if HELP_MD.exists() else "<p>No help page in this build.</p>"
+    body = MarkdownIt("commonmark").enable("table").render(HELP_MD.read_text().replace("](../web/public/help/", "](/help/")) if HELP_MD.exists() else "<p>No help page in this build.</p>"
     css = ("body{font:15px/1.6 'IBM Plex Sans',system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1c2421;background:#f5f6f4}"
            "h1{font-size:30px;letter-spacing:-.01em}h2{margin-top:2em;border-top:1px solid #d9ddd9;padding-top:1em;font-size:20px}"
            "table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #d9ddd9;padding:6px 8px;text-align:left;vertical-align:top}"

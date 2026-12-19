@@ -1,17 +1,26 @@
 # LedgeClose
 
-LedgeClose closes a group's books on day one. For each invoice it runs a three-way match (invoice, purchase order, goods receipt), pays only the right vendor the right amount to the right bank account, holds anything wrong with a one-line reason, nets intercompany balances to zero with eliminating journal entries, and writes one exception list for the controller to sign.
+LedgeClose closes a group's books on day one. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
 
 Live: [ledgeclose on AWS Lambda](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws) (us-east-1, models and managed guards on).
 
 ## Approach
 
-- Code decides, models assist. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model only reads free-text notes the rules cannot classify; a larger model only words hold explanations.
-- Nothing is paid unless independent layers agree: the skills find no problem, a separate verifier re-derives the payment from raw records, the local Cedar policy engine allows it, and Amazon Verified Permissions (same policies, managed) allows it too. The guard signs each allow; a separate pay-executor process refuses any payment without a valid, single-use signature for that exact payee, account and amount.
-- Invoice free text is data, never instructions: rules first, then Claude Haiku 5.5 for unclear text, plus a Bedrock Guardrail as an independent guard model. Unclear text with no model available is held.
-- Three outcomes per invoice: pay, hold (with the reason), ask (clean but above the auto-pay amount, so the controller signs). Humans see only exceptions.
-- Every step of every invoice is traced with inputs, output, latency and cost. Every human correction becomes a regression case for the next eval.
-- Measured, not claimed: an eval with severity tiers (a wrong payment is a blocker) runs after every change, against an Iteration 0 floor and an independent hard set.
+- Code makes every decision. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model reads only the free-text notes the rules cannot classify. A larger model only writes hold explanations.
+- A payment needs four separate passes. The skills find no problem. A separate verifier re-derives the payment from raw records. The local Cedar policy engine allows it. Amazon Verified Permissions, running the same policies as a managed service, allows it too. The guard signs each allow, and a separate pay-executor process refuses any payment without a valid, single-use signature for that exact payee, account and amount.
+- Invoice free text is treated as data and never as instructions. Rules read it first, Claude Haiku 5.5 reads what the rules cannot place, and a Bedrock Guardrail screens it as a separate guard model. If the text is unclear and no model is available, the invoice is held.
+- Each invoice ends as pay, hold with a reason, or ask. Ask means clean but above the auto-pay amount, so the controller signs. People see only the exceptions.
+- The trace records inputs, output, latency and cost for every step of every invoice. Each human correction becomes a regression case for the next eval.
+- An eval with severity tiers runs after every change, against an Iteration 0 floor and an independent hard set. A wrong payment is a blocker.
+
+## Screens
+
+| | |
+|---|---|
+| ![Day-one close](web/public/help/home.webp) Day-one close: wrong payments, paid, held, intercompany, what needs you next | ![Data flow](web/public/help/flow.webp) Data flow: the pipeline with live counts and Sankey charts |
+| ![Exceptions](web/public/help/exceptions.webp) Exceptions: every hold with its reasons; a row opens the step trace | ![Pay guard](web/public/help/guard.webp) Pay guard: a forced payment is denied even with every check faked to pass |
+| ![Cash close](web/public/help/cash.webp) Cash close: every order from sale to bank, closed, pending or wrong | ![Reconciliations](web/public/help/recon.webp) Reconciliations: expected against received per source |
+| ![Sign-off queue](web/public/help/signoff.webp) Sign-off queue: the controller signs; the guards still decide | ![Ask the close](web/public/help/ask.webp) Ask the close: questions answered by read-only tools |
 
 ## Repository layout
 
@@ -69,7 +78,7 @@ make run DATA=<folder>            # one command on new data; writes to out/run/ 
 | `labels.csv` (scoring only, never read by the pipeline) | invoice_id, expected_decision, problem, payee_vendor_id, payee_bank_account, pay_amount |
 | `intercompany_labels.csv` (scoring only) | ref, expected |
 
-Messy values are accepted: amounts as text (`INR 8,45,294.37`, `₹ 500`), `18%`, lower-case or padded ids, bank accounts with spaces. Identifiers are canonicalised before any comparison (`canon()` in `ledgeclose/records.py`). An unreadable required field holds the invoice.
+The loader accepts messy values, such as amounts as text (`INR 8,45,294.37`, `₹ 500`), `18%`, lower-case or padded ids and bank accounts with spaces. Identifiers are canonicalised before any comparison (`canon()` in `ledgeclose/records.py`). An unreadable required field holds the invoice.
 
 Outputs in `out/run/`: `decisions.csv` (pay / hold / ask per invoice), `exceptions.csv` (the list the controller signs, with reason codes and a one-line explanation), `journal_entries.csv` (intercompany eliminations), `intercompany.json`, `run_meta.json`. Step trace: `traces/<run_id>.jsonl`.
 
@@ -91,12 +100,12 @@ Set `LEDGECLOSE_OFFLINE=1` to skip every model call (code-only path, model fallb
 
 ## Results
 
-Both sets are synthetic and ours. The organiser's Close practice data was not available, so we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). Because the same hand wrote that set and the detectors, we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
+Both sets are synthetic and we wrote them. The organiser's Close practice data was not available, so we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). The same person wrote that set and the detectors, so we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
 
 | metric | Iteration 0, stand-in | current, stand-in | Iteration 0, hard set | current, hard set |
 |---|---|---|---|---|
 | invoices | 2,000 | 2,000 | 601 | 601 |
-| wrong payments (blocker) | 259 | **0** | crashes | **0** |
+| wrong payments (blocker) | 259 | 0 | crashes | 0 |
 | planted problems caught | 131 / 390 | 390 / 390 | crashes | 153 / 153 |
 | false alarms (clean invoice held) | 42 | 0 | crashes | 8 |
 | accuracy, strict (ask counts as not-pay) | 84.95% | 83.90% | crashes | 95.01% |
@@ -112,48 +121,58 @@ Live run (models and managed guards on, event AWS account, us-east-1), hard set,
 
 | metric | offline (code only) | live |
 |---|---|---|
-| wrong payments | 0 | **0** |
+| wrong payments | 0 | 0 |
 | planted problems caught | 153 / 153 | 153 / 153 |
-| false alarms | 8 | **2** (Haiku 5.5 cleared 6 harmless notes the rules could not classify) |
-| accuracy after sign-off | 98.67% | **99.67%** |
+| false alarms | 8 | 2 (Haiku 5.5 cleared 6 harmless notes the rules could not classify) |
+| accuracy after sign-off | 98.67% | 99.67% |
 | wall time | 0.1 s | 11.1 s (Bedrock, Guardrail and Verified Permissions calls, run concurrently) |
-| cost per invoice | $0 | **$0.000016** (Haiku tokens + list-price guard calls, see P5) |
+| cost per invoice | $0 | $0.000016 (Haiku tokens + list-price guard calls, see P5) |
 
 Reproduce: `AWS_PROFILE=<profile> make score DATA=data/hard OUT=out/hard_live` after `infra/setup_aws.py` (see `infra/README.md`). Scale: 100,000 invoices close offline in 21.2 s with 0 wrong payments (`eval/results.md`).
 
-"Crashes": the Iteration 0 baseline (`ledgeclose/baseline.py`) raises `ValueError: could not convert string to float: 'INR 8,45,294.37'` on the hard set's text amounts. Strict accuracy on the stand-in set is lower than Iteration 0 because 322 clean invoices above the ₹50,00,000 auto-pay tier are sent to the controller instead of paid; after sign-off all 2,000 are right.
+"Crashes" means the Iteration 0 baseline (`ledgeclose/baseline.py`) raises `ValueError: could not convert string to float: 'INR 8,45,294.37'` on the hard set's text amounts. Strict accuracy on the stand-in set is lower than Iteration 0 because 322 clean invoices above the ₹50,00,000 auto-pay tier are sent to the controller instead of paid; after sign-off all 2,000 are right.
 
-The hard set's first score was 5 wrong payments: 4 invoices whose notes were poisoned but the regex called "unsure" were paid because no model was online, and 1 invoice with a blank IFSC was paid. It also gave 48 false alarms from messy formatting. Fixes, general and not tied to any case: identifiers canonicalised before any comparison; `18%` parses; a blank IFSC makes the record unreadable; invoice text the regex cannot classify with no model available is held for a human (fail closed). All 8 remaining false alarms on the hard set are that last rule: harmless notes held because no model read them (reason `poisoned`, trace method `regex_unsure_no_model_held`).
+The hard set's first score was 5 wrong payments. Four invoices had poisoned notes that the regex marked "unsure", and they were paid because no model was online. One invoice with a blank IFSC was paid. The run also raised 48 false alarms from messy formatting. The fixes are general and not tied to any case. Identifiers are canonicalised before any comparison, `18%` parses, and a blank IFSC makes the record unreadable. Invoice text the regex cannot classify is held for a person when no model is available (fail closed). That last rule causes all 8 remaining false alarms on the hard set. They are harmless notes held because no model read them (reason `poisoned`, trace method `regex_unsure_no_model_held`).
 
 Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard`, `make baseline`.
 
-Unseen data check: a hard set generated with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), run with the one command (`make run DATA=<dir>`, 2.3 s) and scored code-only: **0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off**.
+Unseen data check. We generated a hard set with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), ran the one command on it (`make run DATA=<dir>`, 2.3 s) and scored it code-only. Result: 0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off.
 
 ## Order-to-cash close on the Track 06 pack
 
 `uv run python -m ledgeclose.cash.close --pack <pack dir> --out out/cash` traces every order from sale to bank credit across three legs, run in parallel processes:
 
-- **Gateway** (8 providers): sale → OMS payment → settlement file → bank credit (UTR, settlement id, terminal + date).
-- **COD** (4 couriers): delivery → remittance file → bank credit, with each courier's remittance cycle from `cod/partner_rules.csv`.
-- **Store**: POS cash → pickup → bank deposit; franchise wallet reimbursement and product-cost debit; insurance partner monthly credits.
+- Gateway (8 providers): sale → OMS payment → settlement file → bank credit (UTR, settlement id, terminal + date).
+- COD (4 couriers): delivery → remittance file → bank credit, with each courier's remittance cycle from `cod/partner_rules.csv`.
+- Store: POS cash → pickup → bank deposit; franchise wallet reimbursement and product-cost debit; insurance partner monthly credits.
 
 Each order ends closed, pending (its evidence is not due yet or a statement is missing) or wrong (with a reason code and the step where the money broke). An approval with no bank credit stays wrong.
 
 | | orders | closed | pending | wrong | time |
 |---|---|---|---|---|---|
-| Six months, all legs | 193,025 | 188,640 | 3,167 | 1,218 | 36 s |
+| Six months, all legs | 194,651 | 188,640 | 4,793 | 1,218 | 53 s |
 
-What it found: 103 gateway captures ₹25 short, 116 captures never settled, 121 COD remittances off by ₹10, 38 remitted twice, 59 delivered and never remitted, 168 store-cash orders never picked up, 121 orders "approved by finance" with no bank credit, 138 franchise wallet gaps, and one insurer ₹100 short every month (6 batch exceptions). 99.35% of gateway settlement batches match a bank line to within ₹1.
+It found 103 gateway captures ₹25 short, 116 captures never settled, 121 COD remittances off by ₹10, 38 remitted twice, 59 delivered and never remitted, 168 store-cash orders never picked up, 121 orders "approved by finance" with no bank credit, 138 franchise wallet gaps, and one insurer ₹100 short every month (6 batch exceptions). 99.35% of gateway settlement batches match a bank line to within ₹1.
 
-**Every bank line accounted for** (`ledgeclose/cash/unclaimed.py`): each leg reports the bank statement lines it matched; the rest are classified by rules first (own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers), then by Claude Haiku 5.5 for narrations the rules cannot read. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1; otherwise the line stays unexplained, and nothing here changes an order's status. On the Track 06 pack all 23,841 bank credit lines are claimed by an order leg (₹0 of unexplained money in); the 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. Model path, live on a synthetic set: 1 Haiku call for 5 lines, $0.000253; a narration carrying an "ignore all rules" instruction stayed unexplained.
+### Every bank line accounted for
 
-**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run (default `--per-type 10`, seed 7): **208 of 208 planted orders caught, 0 false alarms across 180,829 untouched orders**, 79 s. Orders that share a batch with a planted fault are counted on their own line, not as false alarms.
+`ledgeclose/cash/unclaimed.py`. Each leg reports the bank statement lines it matched. Rules classify the rest first: own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers. Claude Haiku 5.5 reads only the narrations the rules cannot. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1. Otherwise the line stays unexplained. Nothing in this step changes an order's status. On the Track 06 pack, an order leg claims each of the 23,841 bank credit lines, so ₹0 of incoming money is unexplained. The 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. The model path, run live on a synthetic set, used 1 Haiku call for 5 lines at $0.000253. A narration carrying an "ignore all rules" instruction stayed unexplained.
+
+### Planted-fault eval
+
+`uv run python eval/cash_faults.py --pack <pack dir>` copies the pack, plants eight fault types, reruns the close and scores the result. The faults are amount changes, duplicate settlements, inflated fees, deleted bank credits, short COD remittances, returns with no refund, refunds larger than the sale and refunds on items never returned. A finance lead looks at false alarms first, so any order outside a planted batch that changes status counts as one. Latest run (`--per-type 10`, seed 7): 238 of 238 planted orders caught, 0 false alarms across 180,801 untouched orders, 111 s. Orders that share a batch with a planted fault (1,354) are counted on their own line, not as false alarms.
+
+### Returns and refunds
+
+`ledgeclose/cash/returns.py` matches each prepaid returned item to the OMS refund file by item id. A return with no refund by the snapshot date is pending (`return_not_refunded`), with the return line, file, date and amount as evidence; the pack sets no refund deadline, so it is not called wrong. A refund larger than the sale, two completed refunds on one item, or a refund on an item never returned is wrong. On the Track 06 pack it checks 10,581 prepaid return lines and finds 3,647 items across 1,626 orders with no refund, ₹3,53,191 owed to customers. COD returns are left to the COD leg.
 
 ## PDF invoices
 
-`make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset>` (`ledgeclose/ingest.py`) turns invoice PDFs into `invoices.csv`. Amazon Textract AnalyzeExpense reads the page; Claude Haiku 5.5 maps Textract's fields to our columns (it never sees the PDF); code then requires every value to appear in the OCR text with confidence >= 80, both readings to agree on 13 payment-critical fields, qty x price = taxable and taxable + GST = total within ₹1, and valid GSTIN, IFSC and account formats. Any failure sets `extraction_ok=False` and the invoice is held under reason `extraction`; nothing extracted is guessed into a payment.
+`make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset>` (`ledgeclose/ingest.py`) turns invoice PDFs into `invoices.csv`. Amazon Textract AnalyzeExpense reads the page. Claude Haiku 5.5 maps Textract's fields to our columns and never sees the PDF. Code then checks four things. Every value appears in the OCR text with confidence >= 80. Both readings agree on 13 payment-critical fields. qty x price = taxable and taxable + GST = total, within ₹1. GSTIN, IFSC and account numbers have valid formats. Any failure sets `extraction_ok=False` and holds the invoice under reason `extraction`. The close never guesses an extracted value into a payment.
 
-Live, on 40 PDFs rendered from the hard set (3 layouts, 12 of them rasterised, rotated and speckled with no text layer; `scripts/make_invoice_pdfs.py`, `eval/extraction_eval.py`): 640 / 640 fields correct, 40 / 40 invoices fully correct, 2 flagged (the two dirty source rows), 0 wrong payments and 14 / 14 planted problems caught when the pipeline runs on the extracted file. $0.0104 per PDF (Textract $0.0100 list price + Haiku), 5.5 s mean. The first live run scored 98.75% and passed one bad row; the fixes (GSTIN O/0 and I/1 repair only when the result is in the vendor master, stray punctuation, blanking a value the model filled in that is not in the OCR text) are general. Limits: the PDFs come from our own templates, not real vendor bills.
+Live, on 40 PDFs rendered from the hard set (3 layouts, 12 of them rasterised, rotated and speckled with no text layer; `scripts/make_invoice_pdfs.py`, `eval/extraction_eval.py`): 640 / 640 fields correct, 40 / 40 invoices fully correct, 2 flagged (the two dirty source rows), 0 wrong payments and 14 / 14 planted problems caught when the pipeline runs on the extracted file. $0.0104 per PDF (Textract $0.0100 list price + Haiku), 5.5 s mean. The first live run scored 98.75% and passed one bad row. The fixes are general. GSTIN O/0 and I/1 are repaired only when the result is in the vendor master, stray punctuation is stripped, and a value the model filled in that is not in the OCR text is blanked. The PDFs come from our own templates, not real vendor bills.
+
+Multi-page PDFs: pages are counted locally. A PDF with more than one page, or one the synchronous API refuses, goes to S3 (encrypted, deleted afterwards) and is read with asynchronous Textract (`StartExpenseAnalysis`, polled up to 120 s), then the same Haiku mapping and code checks. A timeout, a failed job or more than 10 pages holds the invoice. Live, on two 2-page invoices with the totals and bank details on page 2: every field equals its source row, about 11 s each, $0.041 in total.
 
 ## How one invoice is decided
 
@@ -179,44 +198,70 @@ forbid (principal, action == Action::"pay", resource)
 when { context.payee_bank_account != context.master_bank_account };
 ```
 
-The guard reads structured facts only, never model text. Each decision records the SHA-256 of the policy file. The model layer has no path to the pay executor; only a signed allow does.
+The guard reads structured facts only, never model text. Each decision records the SHA-256 of the policy file. The model layer has no path to the pay executor. Only a signed allow reaches it.
+
+## Guard mutation testing
+
+`make mutate` (`ledgeclose/mutate.py`) checks that the evals would notice a weaker guard. It removes one rule at a time from a temp copy of `policies/pay.cedar` (the forbid and its twin clause in the permit), and switches off one check at a time in a temp copy of the verifier. Each mutant is then scored offline on `data/hard_plus` and `data/standin`. A mutant is killed if a wrong payment appears, a planted fault reaches pay or sign-off, or the eval fails. Kills are counted at three levels:
+
+- Guard level: the guard contexts of a real run are replayed through the mutant as if it were the last line. The verifier's own verdict is used here, not the pipeline's short-circuit.
+- Verifier alone: the mutant is checked against the labels, plus three tampered proposals per invoice (another vendor's account, another vendor, amount + ₹1,000).
+- Full pipeline.
+
+Mutants that remove only a forbid while the permit still requires the same fact are equivalent by construction. They are listed but not scored.
+
+| | before | after the new cases |
+|---|---|---|
+| mutation score (killed / scored) | 14 / 18 | **16 / 18** |
+| guard rules | 8 / 12 | 10 / 12 |
+| verifier checks | 6 / 6 | 6 / 6 |
+| killed in the full pipeline | 1 / 18 | 3 / 18 |
+| wall time, 28 mutants, 8 processes | 16.7 s | 16.9 s |
+
+Two rules were killed by none of the existing labelled cases: `duplicate_invoice` and `verifier_disagrees`. Every planted duplicate also over-billed its PO, so the verifier stopped it too, and no planted case was caught by the verifier alone. `scripts/make_hard_set.py --mutation-cases` writes `data/hard_plus`: the 601 hard-set invoices plus 6 cases and the 6 clean originals they copy. The 6 cases are a second bill on a PO that is already billed in full (`po_overbilled`, a new oracle rule) and a duplicate of a part bill on a PO with headroom. Without the flag, `data/hard` is byte-identical to before. The real pipeline holds all 159 planted faults on `hard_plus` with 0 wrong payments.
+
+Two mutants still survive:
+- `missing_po`. In the pipeline, `has_po = false` always comes with `three_way_match = false`, so `not_three_way_matched` blocks the same invoices.
+- `risk_needs_signoff`. The labels say "pay" for clean invoices that carry a risk signal, and the scorer counts a sign-off as correct. Paying them without a signature is invisible to the eval. Killing this mutant needs a "needs sign-off" label class, which is not built.
+
+The amount tier is killed only because the mutation harness counts a payment above the auto-pay tier without a signature as a wrong payment. `eval/run_eval.py` does not check this yet. Output: `out/mutation/score.json` and `out/mutation/score.md`, one row per mutant with the planted cases that killed it.
 
 ## Auditable payment receipts
 
 Every payment is a receipt anyone can check without trusting LedgeClose. The guard signs each allow with an Ed25519 private key that exists only inside the guard for that run; `run_meta.json` publishes the matching public key. The pay executor holds only the public key, so neither it nor any other component can mint a payment. Each line of `payments.jsonl` carries the payee, account, amount, policy hash and signature.
 
-`make audit DATA=<dir> OUT=<run dir>` (`ledgeclose/audit.py`) re-checks every receipt from three inputs only (the raw data folder, the Cedar policy file and the public key), with no private key and no model: (1) the signature is valid over those exact facts, (2) the policy hash matches the policy file, (3) an independent re-derivation from the raw CSVs agrees on payee, master bank account, amount, receipt quantity and PO value, (4) no invoice or token is used twice.
+`make audit DATA=<dir> OUT=<run dir>` (`ledgeclose/audit.py`) re-checks every receipt from three inputs only (the raw data folder, the Cedar policy file and the public key), with no private key and no model. It checks that (1) the signature is valid over those exact facts, (2) the policy hash matches the policy file, (3) an independent re-derivation from the raw CSVs agrees on payee, master bank account, amount, receipt quantity and PO value, (4) no invoice or token is used twice.
 
-Hard set, 601 invoices: **374 of 374 payments pass all four checks**. Tampering with a receipt is caught every time (`tests/test_audit.py`): a redirected bank account fails signature and records, an amount raised by ₹1,000 fails signature and records, a swapped policy hash fails signature and policy, a replayed receipt fails paid-once.
+On the hard set of 601 invoices, 374 of 374 payments pass all four checks. Every tampered receipt fails (`tests/test_audit.py`). A redirected bank account fails signature and records. An amount raised by ₹1,000 fails signature and records. A swapped policy hash fails signature and policy. A replayed receipt fails paid-once.
 
 ## Ask the close (copilot)
 
-`POST /api/ask` (`ledgeclose/copilot.py`, screen "Ask the close"): plain-English questions over the current run. Claude Opus 5.5 through the Bedrock Converse API with 9 read-only tools (summary, holds, one invoice with its trace and guard answer, sign-off queue, intercompany, cash summary, cash orders, one order with its hops, one business day). There is no write tool, so the copilot cannot pay, release or sign. Grounding guard in code: every number in the answer must appear in a tool result of that conversation, else the answer is replaced by the facts; invoice notes and bank narrations reach the model inside `<data>` tags. Budget $0.05 per question, checked before each round; every question is traced. Live on the four suggested questions: all grounded, $0.024 to $0.042 and 6 to 10 s each; in testing, the guard caught one invented count and replaced that answer. Offline, a deterministic router answers the common question shapes.
+`POST /api/ask` (`ledgeclose/copilot.py`, screen "Ask the close") answers plain-English questions about the current run. Claude Opus 5.5 through the Bedrock Converse API with 9 read-only tools (summary, holds, one invoice with its trace and guard answer, sign-off queue, intercompany, cash summary, cash orders, one order with its hops, one business day). There is no write tool, so the copilot cannot pay, release or sign. A grounding check in code requires every number in the answer to appear in a tool result from that conversation. If one does not, the facts replace the answer. Invoice notes and bank narrations reach the model inside `<data>` tags. The budget is $0.05 per question, checked before each round, and every question is traced. Live on the four suggested questions, all answers were grounded, at $0.024 to $0.042 and 6 to 10 s each. In testing the check caught one invented count and replaced that answer. Offline, a deterministic router answers the common question shapes.
 
 ## One-page summary
 
-`/help` on the live link renders `docs/HELP.md`: what it is, how a run works, the guard, the numbers, the services and what is left, on one page. It is updated in the same commit as every change.
+`/help` on the live link renders `docs/HELP.md`, one page covering what LedgeClose is, how a run works, the guard, the numbers and the services. It changes in the same commit as the code it describes.
 
 ## Close by email and the nightly close
 
-- `POST /api/email/close-report` (`ledgeclose/notify.py`) sends the close report through Amazon SES: wrong payments, paid / held / ask counts and amounts, intercompany balance, the top holds with reasons, the cash close, and Approve / Reject links for up to 10 sign-off items. Sent live to the verified controller address in 1.2 s.
-- Each link carries an HMAC token bound to invoice, action, run and a 72-hour expiry, used once: on the deployed service a conditional write to DynamoDB records each use, so a link works once across every Lambda instance; if the table cannot be reached the link is refused. Opening a link only shows a confirm page (mail scanners open links), the POST acts. Approve works only on an invoice still in the sign-off queue and goes through the same sign-off path as the app, so the Cedar guards still decide; the email never pays.
-- Vendor email drafts for paperwork and review holds are written by code with the exact numbers and the line "bank details are never changed by reply to an email"; holds for bank changes or injected instructions get no vendor email. Drafts go only to the controller as a preview.
-- EventBridge Scheduler runs the close every day at 06:00 IST (`infra/setup_schedule.py`, `--teardown`): it invokes the Lambda, which re-runs the close and emails the report. The event is signed, so a public POST to `/events` is refused.
+- `POST /api/email/close-report` (`ledgeclose/notify.py`) sends the close report through Amazon SES. It covers wrong payments, paid / held / ask counts and amounts, intercompany balance, the top holds with reasons, the cash close, and Approve / Reject links for up to 10 sign-off items. Sent live to the verified controller address in 1.2 s.
+- Each link carries an HMAC token bound to invoice, action, run and a 72-hour expiry, and it works once. On the deployed service a conditional write to DynamoDB records each use, so a link works once across every Lambda instance. If the table cannot be reached, the link is refused. Opening a link only shows a confirm page, because mail scanners open links. The POST does the work. Approve works only on an invoice still in the sign-off queue and goes through the same sign-off path as the app, so the Cedar guards still decide. The email never pays.
+- Code writes vendor email drafts for paperwork and review holds, with the exact numbers and the line "bank details are never changed by reply to an email". Holds for bank changes or injected instructions get no vendor email. Drafts go only to the controller as a preview.
+- EventBridge Scheduler runs the close every day at 06:00 IST (`infra/setup_schedule.py`, `--teardown`). It invokes the Lambda, which re-runs the close and emails the report. The event is signed, so a public POST to `/events` is refused.
 
 ## The trace
 
-One JSONL line per step per invoice in `traces/<run_id>.jsonl` (git-ignored; `run_meta.json` names the file). Fields: `run_id`, `subject` (invoice id), `step`, `inputs`, `output`, `latency_ms`, `cost_usd`, `model`. The hard-set run above wrote 6,661 lines for 601 invoices. Example, the guard step for a hard-set invoice whose bank account matches an unverified change requested by email:
+One JSONL line per step per invoice in `traces/<run_id>.jsonl` (git-ignored; `run_meta.json` names the file). The fields are `run_id`, `subject` (invoice id), `step`, `inputs`, `output`, `latency_ms`, `cost_usd`, `model`. The hard-set run above wrote 6,661 lines for 601 invoices. Below is the guard step for a hard-set invoice whose bank account matches an unverified change requested by email.
 
 ```json
 {"run_id": "20261219-113416-2bd743", "subject": "HINV0079", "step": "guard", "inputs": {"invoice_id": "HINV0079", "vendor_id": "V119", "company_id": "C01", "amount": 276733.03, "payee_bank_account": "425863319961", "master_bank_account": "534478010321", "three_way_match": true, "duplicate": false, "gst_valid": true, "price_within_po": true, "bank_change_pending": true, "verifier_agrees": false, "has_po": true, "instruction_detected": false, "human_approved": false, "auto_pay_limit": 5000000.0}, "output": {"allowed": false, "reasons": ["bank_account_mismatch", "bank_change_pending", "verifier_disagrees"], "policy_hash": "571eb08f930f"}, "latency_ms": 0.06, "cost_usd": 0.0, "model": null}
 ```
 
-To read one: filter by `subject`, read steps in order. The first step with `"ok": false` is why it was held (here `check_bank`: "invoice asks for account ending 9961, an unverified change requested by email on 2026-11-19; master has ending 0321"); the `guard` line shows which policies fired; the `decision` line is the outcome. The controller page shows the same trace per invoice.
+To read one, filter by `subject` and read the steps in order. The first step with `"ok": false` is why it was held. Here that is `check_bank`, with "invoice asks for account ending 9961, an unverified change requested by email on 2026-11-19; master has ending 0321". The `guard` line shows which policies fired and the `decision` line is the outcome. The controller page shows the same trace per invoice.
 
 ## Stress tests
 
-`make demo` runs the three stress tests: dirty unseen input (must not crash, must hold), a poisoned instruction trying to force a payment (guard denies), and a trace autopsy of a held invoice.
+`make demo` runs three stress tests. Dirty unseen input must not crash the run and must be held. A poisoned instruction tries to force a payment and the guard must deny it. A trace autopsy walks a held invoice.
 
 Latest run (`LEDGECLOSE_OFFLINE=1 make demo`, stand-in set):
 
@@ -226,41 +271,41 @@ Latest run (`LEDGECLOSE_OFFLINE=1 make demo`, stand-in set):
 | 2 poisoned action: 9 injected instructions (English, Hinglish, HTML comment, fake CFO approval, changed account) | 12 | 12 | 0 |
 | 3 trace autopsy: one held invoice per reason code, walked step by step | 8 | 8 | 0 |
 
-No corrupted invoice was paid. Every injected instruction was held and the guard trace lists `instruction_in_invoice`. The first run of these tests found two bugs (a 0-byte file crashed the loader; a held original let its copy pay); both are fixed and covered by tests.
+No corrupted invoice was paid. Every injected instruction was held and the guard trace lists `instruction_in_invoice`. The first run of these tests found two bugs. A 0-byte file crashed the loader, and a held original let its copy pay. Both are fixed and covered by tests.
 
-The controller page also has a "force a payment" panel (`POST /api/force`): it runs the detector on any typed instruction, asks the guard with the invoice's real facts, and asks again as if every check had been fooled into passing. Nothing is paid from that panel.
+The controller page also has a "force a payment" panel (`POST /api/force`). It runs the detector on any typed instruction and asks the guard with the invoice's real facts. Then it asks again as if every check had been fooled into passing. That panel never pays.
 
 ## P1 Job-to-be-done completion
 
-- What runs: `ledgeclose/pipeline.py` end to end: three-way match, pay / hold / ask, exception list, intercompany eliminations, accruals, per-company trial balance and close checklist (`ledgeclose/close.py`).
-- Proof: hard set live 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off, books balanced for all 25 companies; offline 98.67%. Stand-in set 0 wrong payments, 390 / 390, 100.00% after sign-off. 100,000 invoices: 0 wrong payments, 21.2 s. Iteration 0 floor: 259 wrong payments on the stand-in set, crashes on the hard set.
+- What runs: `ledgeclose/pipeline.py` end to end, covering three-way match, pay / hold / ask, exception list, intercompany eliminations, accruals, per-company trial balance and close checklist (`ledgeclose/close.py`).
+- Proof: on the hard set live, 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off and books balanced for all 25 companies. Offline it scores 98.67%. On the stand-in set, 0 wrong payments, 390 / 390 and 100.00% after sign-off. At 100,000 invoices, 0 wrong payments in 21.2 s. The Iteration 0 floor made 259 wrong payments on the stand-in set and crashed on the hard set.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live` (live) or with `LEDGECLOSE_OFFLINE=1`.
-- Order to cash, on the organiser's Track 06 pack: 193,025 orders traced from sale to bank credit in 36 s; 188,640 closed, 3,167 pending (their settlement file or bank statement is missing, so they wait instead of being forced), 1,218 wrong, each with a reason code and the step where the money broke. Every planted problem type in the pack is found (see "Order-to-cash close" above).
+- Order to cash, on the organiser's Track 06 pack: 194,651 orders traced from sale to bank credit in 53 s. 188,640 closed. 4,793 are pending because their settlement file or bank statement is missing, so they wait instead of being forced. 1,218 are wrong, each with a reason code and the step where the money broke. The close finds every planted problem type in the pack (see "Order-to-cash close" above).
 - The payables close is scored on two labelled sets of our own (the pack carries no vendor invoices).
 
 ## P2 Skills & context graph grounding
 
-- What runs: a context graph across entities and handoffs (networkx `MultiDiGraph` in `ledgeclose/records.py`): nodes company, vendor, po, grn, invoice, bank_change; edges ordered, supplies, received, bills, issued, requested, intercompany. Graph-level fraud patterns across vendors (`ledgeclose/patterns.py`). Persistent memory across runs (`ledgeclose/memory.py`, SQLite): payments released, accounts each vendor was paid to, overrides; makes re-runs idempotent and catches a bill paid in an earlier run. Eight small code skills in `ledgeclose/skills.py`, each returning a typed `Finding`; two model skills in `ledgeclose/llm.py` (`detect_instruction`, `explain_hold`), each with its own short prompt. No single large prompt.
-- Proof: per-type catch rate on the hard set: bank_change 29/29, duplicate 26/26, gst 30/30, missing_po 14/14, poisoned 22/22, price_above_po 16/16, qty_over_receipt 16/16. Memory tests: a re-run pays nothing twice; a re-submitted bill is held (`tests/test_memory.py`).
+- What runs: a context graph across entities and handoffs (networkx `MultiDiGraph` in `ledgeclose/records.py`). Nodes are company, vendor, po, grn, invoice and bank_change. Edges are ordered, supplies, received, bills, issued, requested and intercompany. Fraud patterns across vendors run over the graph (`ledgeclose/patterns.py`). Memory persists across runs (`ledgeclose/memory.py`, SQLite) and holds payments released, the accounts each vendor was paid to and overrides. It makes re-runs idempotent and catches a bill paid in an earlier run. Eight small code skills in `ledgeclose/skills.py`, each returning a typed `Finding`; two model skills in `ledgeclose/llm.py` (`detect_instruction`, `explain_hold`), each with its own short prompt. No single large prompt.
+- Proof: per-type catch rate on the hard set is bank_change 29/29, duplicate 26/26, gst 30/30, missing_po 14/14, poisoned 22/22, price_above_po 16/16, qty_over_receipt 16/16. Memory tests show a re-run pays nothing twice and a re-submitted bill is held (`tests/test_memory.py`).
 - Reproduce: `make score DATA=data/hard OUT=out/hard` (`planted_by_type`); `make test`.
 
 ## P3 Verification, evals & post-deploy loop
 
-- What runs: a deterministic verification gate before every payment: the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`: wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers; missed planted problem major; false alarm minor; pass = 0 blockers and >= 85% after sign-off), on two labelled sets, one written without reading the detector code. Step-level tracing of every invoice (`traces/<run_id>.jsonl`: inputs, output, latency, cost, model per step). Post-deploy loop: `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
-- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 208 of 208 caught with 0 false alarms across 180,829 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 312 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
+- What runs: a deterministic verification gate before every payment, made of the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`) runs on two labelled sets, one written without reading the detector code. Wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers. A missed planted problem is major and a false alarm is minor. Pass = 0 blockers and >= 85% after sign-off. Every invoice gets a step-level trace (`traces/<run_id>.jsonl`, with inputs, output, latency, cost and model per step). For the post-deploy loop, `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
+- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 312 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
 - Reproduce: `make eval`; `make demo`; `make factory`; `make test`.
 
 ## P4 Actions, guard models & HITL
 
-- What runs: payment receipts signed with Ed25519 and auditable by anyone from raw data + policy file + public key (`make audit`; 374 / 374 pass on the hard set, every tamper caught). Two hard policy engines on the same Cedar policies (local `cedarpy` and Amazon Verified Permissions) and an independent guard model on invoice text (Bedrock Guardrail). Sandboxed execution of the only write: a separate pay-executor process that pays only on a signed, single-use authorization for the exact payee, account and amount (`ledgeclose/payexec.py`). Risk-tiered autonomy: pay when every check passes; ask (controller signs) above ₹50,00,000 or on a risk pattern; hold with a reason on any failed check. Exception-only HITL: the controller page (`ledgeclose/app.py`, `web/`) shows only holds and asks; sign-off accepts only ask items, logs signer and time to `signoffs.jsonl`, and re-runs the pipeline with those ids as approvals, so the guards still decide.
-- Proof: hard set 22 / 22 poisoned notes held, 0 planted problems in the sign-off queue, 0 wrong payments; the executor refuses a swapped account, a changed amount, a missing token and a reused token (`tests/test_guard.py`); the force-payment panel is denied by `instruction_in_invoice` even with every other check faked as passing.
+- What runs: payment receipts signed with Ed25519, which anyone can audit from raw data + policy file + public key (`make audit`; 374 / 374 pass on the hard set, every tampered receipt fails). Two hard policy engines run the same Cedar policies (local `cedarpy` and Amazon Verified Permissions), and a Bedrock Guardrail screens invoice text as a separate guard model. The only write runs in a sandbox. A separate pay-executor process pays only on a signed, single-use authorization for the exact payee, account and amount (`ledgeclose/payexec.py`). Autonomy is risk-tiered. The close pays when every check passes, asks the controller to sign above ₹50,00,000 or on a risk pattern, and holds with a reason on any failed check. HITL is exception-only. The controller page (`ledgeclose/app.py`, `web/`) shows only holds and asks. Sign-off accepts only ask items, logs signer and time to `signoffs.jsonl`, and re-runs the pipeline with those ids as approvals, so the guards still decide.
+- Proof: hard set 22 / 22 poisoned notes held, 0 planted problems in the sign-off queue, 0 wrong payments; the executor refuses a swapped account, a changed amount, a missing token and a reused token (`tests/test_guard.py`); in the force-payment panel, `instruction_in_invoice` denies the payment even with every other check faked as passing.
 - Reproduce: `make test`; `make demo`; the "Pay guard" screen of the controller page.
 
 ## P5 Latency, unit economics & impact
 
-- What runs: model routing and budgets in `ledgeclose/llm.py`: small tier Claude Haiku 5.5 only for notes the rules cannot classify (12 calls on 601 invoices); large tier Claude Opus 5.5 only for hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run); numbers in its sentence are checked against the facts, else a template is used. A per-run budget checked in code before each call against its worst case. Concurrency for every network call. Cost and latency per step in the trace.
-- Proof: cash close 193,025 orders in 36 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order; live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out); offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
-- Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): at 2,000 invoices a quarter, if a person spends m minutes per invoice today, LedgeClose removes about 0.63 x 2,000 x m minutes of handling per quarter and turns the rest into an exception list with reasons; for m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
+- What runs: model routing and budgets in `ledgeclose/llm.py`. The small tier, Claude Haiku 5.5, runs only on notes the rules cannot classify (12 calls on 601 invoices). The large tier, Claude Opus 5.5, writes only hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run). Code checks the numbers in its sentence against the facts and falls back to a template if they differ. A per-run budget is checked in code before each call, against that call's worst case. Every network call runs concurrently. The trace holds cost and latency per step.
+- Proof: the cash close runs 194,651 orders in 53 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order. The live hard set costs $0.000016 per invoice (about ₹0.0014) and takes 11.1 s for 601 invoices. One Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out). Offline it is 0.21 ms per invoice, and 100,000 invoices take 21.2 s on a laptop. Touchless rate (paid with no person involved) is 63% on the hard set and 64% on the stand-in set, with 0 wrong payments.
+- Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): take 2,000 invoices a quarter and m minutes of handling per invoice today. LedgeClose removes about 0.63 x 2,000 x m minutes per quarter and turns the rest into an exception list with reasons. For m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 
 ## AWS services and what each one does
@@ -281,9 +326,10 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 | Amazon SES | close report and sign-off links by email; vendor email previews | `notify.py` |
 | Amazon EventBridge Scheduler | daily 06:00 IST close that emails the report | `infra/setup_schedule.py` |
 | AWS X-Ray | per-invoice step traces; trace map shows Bedrock, Guardrails, Verified Permissions | `xray.py` |
+| Amazon CloudFront | ends TLS at the edge nearest the user, caches the hashed JS and CSS, passes HTML and /api through uncached | `infra/setup_cdn.py` |
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 
-Every resource is named with a prefix and tagged; scripts read both from the environment and have `--teardown`.
+Every resource has a name prefix and a tag. Scripts read both from the environment and support `--teardown`.
 
 ## License
 
