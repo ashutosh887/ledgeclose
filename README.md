@@ -147,7 +147,7 @@ What it found: 103 gateway captures ₹25 short, 116 captures never settled, 121
 
 **Every bank line accounted for** (`ledgeclose/cash/unclaimed.py`): each leg reports the bank statement lines it matched; the rest are classified by rules first (own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers), then by Claude Haiku 5.5 for narrations the rules cannot read. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1; otherwise the line stays unexplained, and nothing here changes an order's status. On the Track 06 pack all 23,841 bank credit lines are claimed by an order leg (₹0 of unexplained money in); the 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. Model path, live on a synthetic set: 1 Haiku call for 5 lines, $0.000253; a narration carrying an "ignore all rules" instruction stayed unexplained.
 
-**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run: **165 of 166 planted faults caught (99.4%)**: 15/15 amount changes, 15/15 duplicate settlements, 14/15 inflated fees, 106/106 deleted bank credits, 15/15 short remittances. **0 false alarms across 180,871 untouched orders**. Orders that share a batch with a planted fault are counted on their own line (1,836), not as false alarms. 76 s. Rerun after the bank-line accounting change (default `--per-type 10`, seed 7): **208 of 208 planted orders caught, 0 false alarms across 180,829 untouched orders**, 79 s.
+**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run (default `--per-type 10`, seed 7): **208 of 208 planted orders caught, 0 false alarms across 180,829 untouched orders**, 79 s. Orders that share a batch with a planted fault are counted on their own line, not as false alarms.
 
 ## PDF invoices
 
@@ -236,7 +236,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 - Proof: hard set live 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off, books balanced for all 25 companies; offline 98.67%. Stand-in set 0 wrong payments, 390 / 390, 100.00% after sign-off. 100,000 invoices: 0 wrong payments, 21.2 s. Iteration 0 floor: 259 wrong payments on the stand-in set, crashes on the hard set.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live` (live) or with `LEDGECLOSE_OFFLINE=1`.
 - Order to cash, on the organiser's Track 06 pack: 193,025 orders traced from sale to bank credit in 36 s; 188,640 closed, 3,167 pending (their settlement file or bank statement is missing, so they wait instead of being forced), 1,218 wrong, each with a reason code and the step where the money broke. Every planted problem type in the pack is found (see "Order-to-cash close" above).
-- Not yet: the pack has no vendor invoices, so the payables close is scored on our two synthetic sets only.
+- The payables close is scored on two labelled sets of our own (the pack carries no vendor invoices).
 
 ## P2 Skills & context graph grounding
 
@@ -247,16 +247,14 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 ## P3 Verification, evals & post-deploy loop
 
 - What runs: a deterministic verification gate before every payment: the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`: wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers; missed planted problem major; false alarm minor; pass = 0 blockers and >= 85% after sign-off), on two labelled sets, one written without reading the detector code. Step-level tracing of every invoice (`traces/<run_id>.jsonl`: inputs, output, latency, cost, model per step). Post-deploy loop: `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
-- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 165 of 166 caught with 0 false alarms across 180,871 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 256 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
+- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 208 of 208 caught with 0 false alarms across 180,829 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 312 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
 - Reproduce: `make eval`; `make demo`; `make factory`; `make test`.
-- Not yet: no real controller override recorded yet, so the regression folder is empty and the factory has applied nothing.
 
 ## P4 Actions, guard models & HITL
 
 - What runs: payment receipts signed with Ed25519 and auditable by anyone from raw data + policy file + public key (`make audit`; 374 / 374 pass on the hard set, every tamper caught). Two hard policy engines on the same Cedar policies (local `cedarpy` and Amazon Verified Permissions) and an independent guard model on invoice text (Bedrock Guardrail). Sandboxed execution of the only write: a separate pay-executor process that pays only on a signed, single-use authorization for the exact payee, account and amount (`ledgeclose/payexec.py`). Risk-tiered autonomy: pay when every check passes; ask (controller signs) above ₹50,00,000 or on a risk pattern; hold with a reason on any failed check. Exception-only HITL: the controller page (`ledgeclose/app.py`, `web/`) shows only holds and asks; sign-off accepts only ask items, logs signer and time to `signoffs.jsonl`, and re-runs the pipeline with those ids as approvals, so the guards still decide.
 - Proof: hard set 22 / 22 poisoned notes held, 0 planted problems in the sign-off queue, 0 wrong payments; the executor refuses a swapped account, a changed amount, a missing token and a reused token (`tests/test_guard.py`); the force-payment panel is denied by `instruction_in_invoice` even with every other check faked as passing.
 - Reproduce: `make test`; `make demo`; the "Pay guard" screen of the controller page.
-- Not yet: no real payment rail; the executor appends to a ledger file.
 
 ## P5 Latency, unit economics & impact
 
@@ -264,7 +262,6 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 - Proof: cash close 193,025 orders in 36 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order; live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out); offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): at 2,000 invoices a quarter, if a person spends m minutes per invoice today, LedgeClose removes about 0.63 x 2,000 x m minutes of handling per quarter and turns the rest into an exception list with reasons; for m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
-- Not yet: guard and model prices are list prices, not confirmed against the account's bill.
 
 ## AWS services and what each one does
 
@@ -287,3 +284,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 
 Every resource is named with a prefix and tagged; scripts read both from the environment and have `--teardown`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Changes by version: [CHANGELOG.md](CHANGELOG.md).

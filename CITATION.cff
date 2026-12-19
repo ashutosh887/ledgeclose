@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "LedgeClose: a guarded day-zero close agent"
+authors:
+  - alias: ashutosh887
+    given-names: Ashutosh
+version: 0.4.0
+date-released: 2026-12-19
+license: MIT
+url: "https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws"
