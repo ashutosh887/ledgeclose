@@ -1,0 +1,15 @@
+.env
+*.env
+data
+*.csv
+*.zip
+node_modules/
+.venv/
+__pycache__/
+traces/
+planning/
+CLAUDE.md
+AGENTS.md
+.claude/
+out/
+.python-version
