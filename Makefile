@@ -39,3 +39,6 @@ demo:                ## the three stress tests: dirty input, poisoned action, tr
 
 factory:             ## post-deploy loop: propose rule changes from failures, evaluate on every set, report
 	uv run python -m ledgeclose.factory cycle --holdout data/hard
+
+ship:                ## push to every remote, then redeploy the live service from a clean copy of HEAD (background; log in out/deploy.log)
+	bash deploy/ship.sh

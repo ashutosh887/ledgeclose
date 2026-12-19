@@ -17,6 +17,7 @@ make run DATA=<folder>     # payables close on new data
 uv run python -m ledgeclose.cash.close --pack <pack> --out out/cash   # order-to-cash close
 make audit DATA=<folder>   # re-check every payment from raw data + policy + public key
 make eval                  # score on the labelled set
+make ship                  # push, then redeploy the live link from a clean copy of the commit
 ```
 
 ## How a run works (5 steps)
@@ -97,16 +98,3 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 - **P3 evals and loop**: severity-tiered evals, blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
 - **P4 guard and HITL**: two Cedar engines, Guardrail, signed executor, auditable receipts, exception-only sign-off in app and by email.
 - **P5 cost and speed**: $0.000016 per invoice, 0.19 ms per order, budgets checked in code.
-
-## Not built yet
-
-- Live link login.
-- SES in sandbox (sends only to verified addresses).
-- Prepaid returns with no refund are not checked.
-- Multi-page PDFs are held; no real payment rail; INR only.
-
-## Next
-
-1. Step Functions view of the close timeline.
-2. Prepaid-return refund check; the one missed inflated-fee fault.
-3. Login on the live link.

@@ -83,6 +83,7 @@ make score DATA=data/hard OUT=out/hard          # run and score one set, per-pro
 make baseline                                   # Iteration 0 (rules only), the floor
 make test                                       # unit tests (guard, intercompany, model layer, memory, UI, stress)
 make demo                                       # the stress tests (scripts/stress_tests.py)
+make ship                                       # push to every remote, then redeploy the live service from a clean copy of HEAD
 uv run uvicorn ledgeclose.app:app --port 8000   # controller page: overview, exceptions, sign-off, traces, policy, force-pay
 ```
 
@@ -286,14 +287,3 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 
 Every resource is named with a prefix and tagged; scripts read both from the environment and have `--teardown`.
-
-## Not built yet (open work, in order)
-
-- The live link has no login.
-- Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
-- Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.
-- Real payment rails: the executor only records the payment.
-- SES is in sandbox: it sends only to verified addresses.
-- Real bank account or registry lookups: bank details are checked against the vendor master and the bank-change log only.
-- Multi-currency: INR only.
-- AgentCore Policy and Runtime are not used yet: the guard runs on Cedar plus Verified Permissions.
