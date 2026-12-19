@@ -121,6 +121,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
             kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
             decisions.append({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
+            if llm is not None and failed:
+                facts = {"invoice_id": iid, "vendor": inv.get("vendor_id"), "company": inv.get("company_id"), "amount": inv.get("total_amount"),
+                         "currency": "INR", "reasons": [f"{f.code}: {f.detail}" for f in failed]}
+                with tr.timed() as tm:
+                    why, res = llm.explain_hold(facts, budget=budget)
+                tr.step(iid, "explain_hold", facts, {"text": why, "fallback": res is None or not res.ok}, tm["ms"],
+                        res.cost_usd if res and res.ok else 0.0, res.model_id if res else None)
             exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
                                "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)})
         tr.step(iid, "decision", {}, {"decision": decisions[-1]["decision"], "reasons": decisions[-1]["reasons"]}, 0.0)
