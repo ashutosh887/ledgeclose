@@ -126,6 +126,24 @@ The hard set's first score was 5 wrong payments: 4 invoices whose notes were poi
 
 Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard`, `make baseline`.
 
+## Order-to-cash close on the Track 06 pack
+
+`uv run python -m ledgeclose.cash.close --pack <pack dir> --out out/cash` traces every order from sale to bank credit across three legs, run in parallel processes:
+
+- **Gateway** (8 providers): sale → OMS payment → settlement file → bank credit (UTR, settlement id, terminal + date).
+- **COD** (4 couriers): delivery → remittance file → bank credit, with each courier's remittance cycle from `cod/partner_rules.csv`.
+- **Store**: POS cash → pickup → bank deposit; franchise wallet reimbursement and product-cost debit; insurance partner monthly credits.
+
+Each order ends closed, pending (its evidence is not due yet or a statement is missing) or wrong (with a reason code and the step where the money broke). An approval with no bank credit stays wrong.
+
+| | orders | closed | pending | wrong | time |
+|---|---|---|---|---|---|
+| Six months, all legs | 193,025 | 188,640 | 3,167 | 1,218 | 36 s |
+
+What it found: 103 gateway captures ₹25 short, 116 captures never settled, 121 COD remittances off by ₹10, 38 remitted twice, 59 delivered and never remitted, 168 store-cash orders never picked up, 121 orders "approved by finance" with no bank credit, 138 franchise wallet gaps, and one insurer ₹100 short every month (6 batch exceptions). 99.35% of gateway settlement batches match a bank line to within ₹1.
+
+**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run: **165 of 166 planted faults caught (99.4%)**: 15/15 amount changes, 15/15 duplicate settlements, 14/15 inflated fees, 106/106 deleted bank credits, 15/15 short remittances. **0 false alarms across 180,871 untouched orders**. Orders that share a batch with a planted fault are counted on their own line (1,836), not as false alarms. 76 s.
+
 ## PDF invoices
 
 `make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset>` (`ledgeclose/ingest.py`) turns invoice PDFs into `invoices.csv`. Amazon Textract AnalyzeExpense reads the page; Claude Haiku 5.5 maps Textract's fields to our columns (it never sees the PDF); code then requires every value to appear in the OCR text with confidence >= 80, both readings to agree on 13 payment-critical fields, qty x price = taxable and taxable + GST = total within ₹1, and valid GSTIN, IFSC and account formats. Any failure sets `extraction_ok=False` and the invoice is held under reason `extraction`; nothing extracted is guessed into a payment.
@@ -237,9 +255,15 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 
 Every resource is named with a prefix and tagged; scripts read both from the environment and have `--teardown`.
 
-## Not built
+## Not built yet (open work, in order)
 
-- Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read, see below.
+- UI: a landing page, a day-one close home screen, and a full shadcn pass on every screen (in progress).
+- The live link runs an older image: redeploy with the cash close screens (results computed at build time, so no cold-start wait).
+- The live link has no login. It serves only synthetic data, plus aggregate cash results.
+- Bank narrations the rules cannot parse are not yet read by a model (Haiku).
+- Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
+- Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.
 - Real payment rails: the executor only records the payment.
 - Real bank account or registry lookups: bank details are checked against the vendor master and the bank-change log only.
 - Multi-currency: INR only.
+- AgentCore Policy and Runtime are not used yet: the guard runs on Cedar plus Verified Permissions.
