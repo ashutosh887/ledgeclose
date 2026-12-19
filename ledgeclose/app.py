@@ -181,16 +181,42 @@ def run_pipeline(data: Path) -> dict:
         return m
 
 
-def ensure_run() -> None:
+def _seed() -> bool:
+    """Copy a run made at image build time (LEDGECLOSE_SEED/{ui,traces}) so the first page needs no pipeline run."""
+    seed = os.environ.get("LEDGECLOSE_SEED")
+    if not seed or not (Path(seed) / "ui" / "current" / "run_meta.json").exists():
+        return False
+    import shutil
+    shutil.copytree(Path(seed) / "ui", out_dir(), dirs_exist_ok=True)
+    traces_dir().mkdir(parents=True, exist_ok=True)
+    for f in (Path(seed) / "traces").glob("*.jsonl"):
+        shutil.copy2(f, traces_dir() / f.name)
+    m = _read_json(run_dir() / "run_meta.json")
+    m["trace"] = str(traces_dir() / Path(m["trace"]).name)
+    m["seeded"] = True
+    (run_dir() / "run_meta.json").write_text(json.dumps(m, indent=1))
+    return True
+
+
+def ensure_run() -> bool:
+    """Make sure a current run exists. Returns True when it came from the build-time seed."""
     m = _read_json(run_dir() / "run_meta.json")
     want = default_data()
     if m is None or not _trace_path(m).exists() or _abs(m["data"]) != want:
+        if _seed():
+            m = _read_json(run_dir() / "run_meta.json")
+            if m and _trace_path(m).exists() and _abs(m["data"]) == want:
+                return True
         run_pipeline(want)
+    return False
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    ensure_run()
+    seeded = ensure_run()
+    if seeded and os.environ.get("LEDGECLOSE_OFFLINE") != "1":
+        # serve the seeded (code-only) run at once, then replace it with a live run (models + managed guards)
+        threading.Thread(target=lambda: run_pipeline(default_data()), daemon=True).start()
     yield
 
 

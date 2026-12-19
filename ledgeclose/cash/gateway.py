@@ -411,7 +411,8 @@ def load_settlements(pack: Path, cal: Calendar) -> tuple[pd.DataFrame, list[dict
             sources.append(src)
             continue
         content = [c for c in raw.columns if not c.startswith("_")]
-        dup = raw.duplicated(subset=content, keep="first")
+        # an exact copy inside one file is a feed duplicate; the same row in a later file is a second settlement
+        dup = raw.duplicated(subset=content + ["_file"], keep="first")
         src["duplicates"] = int(dup.sum())
         raw = raw[~dup].reset_index(drop=True)
         df = spec.normalise(raw)
@@ -511,7 +512,28 @@ SALES_COLS = ["display_order_code", "sale_order_item_code", "magento_item_id", "
 
 def _rel(paths: pd.Series, pack: Path) -> pd.Series:
     root = pack.resolve()
-    uniq = {p: (str(Path(p).resolve().relative_to(root)) if p else "") for p in paths.dropna().unique()}
+
+    def rel(p: str) -> str:
+        # feeds may be symlinked into the pack (a planted-fault copy links the large ones): fall back to the path
+        # from the feed folder name down, so the evidence still names the file
+        if not p:
+            return ""
+        q = Path(p)
+        for base in (root, pack):
+            try:
+                return str(q.relative_to(base))
+            except ValueError:
+                pass
+        try:
+            return str(q.resolve().relative_to(root))
+        except ValueError:
+            parts = q.parts
+            for feed in ("sales_report", "oms", "pg", "bank", "cod", "cms_pos", "mdr"):
+                if feed in parts:
+                    return str(Path(*parts[parts.index(feed):]))
+            return q.name
+
+    uniq = {p: rel(p) for p in paths.dropna().unique()}
     return paths.map(uniq).fillna("")
 
 

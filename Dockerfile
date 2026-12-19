@@ -30,6 +30,10 @@ RUN uv sync --frozen --no-dev
 # synthetic stand-in set (ours), deterministic for the default seed
 RUN python scripts/make_practice.py --out /app/data/standin
 
+# a code-only run made at build time, served at once on a cold start; a live run replaces it in the background
+RUN LEDGECLOSE_OFFLINE=1 LEDGECLOSE_DATA=/app/data/standin LEDGECLOSE_OUT=/app/seed/ui LEDGECLOSE_TRACES=/app/seed/traces \
+    python -c "from ledgeclose import app; app.ensure_run()"
+
 RUN useradd --create-home --uid 10001 app \
  && mkdir -p /app/out /app/traces \
  && chown -R app:app /app/out /app/traces
@@ -38,6 +42,7 @@ USER app
 ENV LEDGECLOSE_DATA=/app/data/standin \
     LEDGECLOSE_OUT=/app/out/ui \
     LEDGECLOSE_TRACES=/app/traces \
+    LEDGECLOSE_SEED=/app/seed \
     LEDGECLOSE_BUDGET_USD=1 \
     AWS_REGION=us-east-1 \
     AWS_DEFAULT_REGION=us-east-1 \

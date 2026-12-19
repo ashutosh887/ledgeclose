@@ -255,3 +255,25 @@ def test_explain_offline_uses_template(client):
     assert j["text"] and j["source"] in {"model", "template"}
     assert client.post(f"/api/explain/{iid}").json()["cached"] is True
     assert client.post("/api/explain/NOPE").status_code == 404
+
+
+def test_seed_serves_without_a_run(tmp_path, monkeypatch):
+    """A build-time seed is copied on a cold start: no pipeline run before the first page."""
+    import importlib
+    from ledgeclose import app as appmod
+    seed = tmp_path / "seed"
+    monkeypatch.setenv("LEDGECLOSE_OFFLINE", "1")
+    monkeypatch.setenv("LEDGECLOSE_DATA", str(REPO / "data" / "hard"))
+    monkeypatch.setenv("LEDGECLOSE_OUT", str(seed / "ui"))
+    monkeypatch.setenv("LEDGECLOSE_TRACES", str(seed / "traces"))
+    if not (REPO / "data" / "hard" / "invoices.csv").exists():
+        return
+    appmod.ensure_run()
+    monkeypatch.setenv("LEDGECLOSE_OUT", str(tmp_path / "cold" / "ui"))
+    monkeypatch.setenv("LEDGECLOSE_TRACES", str(tmp_path / "cold" / "traces"))
+    monkeypatch.setenv("LEDGECLOSE_SEED", str(seed))
+    called = []
+    monkeypatch.setattr(appmod, "run_pipeline", lambda d: called.append(d))
+    assert appmod.ensure_run() is True and not called
+    m = appmod._read_json(appmod.run_dir() / "run_meta.json")
+    assert m["seeded"] and appmod._trace_path(m).exists()
