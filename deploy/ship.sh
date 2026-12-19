@@ -30,4 +30,6 @@ LOG="$ROOT/out/deploy.log"
   AWS_RESOURCES_FILE="${AWS_RESOURCES_FILE:-$ROOT/out/aws_resources.json}" bash "$WT/deploy/deploy_lambda.sh"
   echo "[ship] $(date '+%H:%M:%S') live on $SHA"
 ) >>"$LOG" 2>&1 &
+( bash "$ROOT/ci/report.sh" >"$ROOT/out/ci.log" 2>&1 || true ) &
 echo "[ship] deploy running in the background: tail -f out/deploy.log"
+echo "[ship] CI running on this commit; its result is posted to GitLab: tail -f out/ci.log"

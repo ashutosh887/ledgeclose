@@ -34,6 +34,3 @@ bedrock:ListGuardrails, CreateGuardrail, UpdateGuardrail, GetGuardrail,
 
 Runtime only: `verifiedpermissions:IsAuthorized` on the policy store, `bedrock:ApplyGuardrail` on the guardrail.
 
-## CI on every GitLab push
-
-`infra/setup_ci.py` (with `--teardown`) adds a GitLab push webhook on `main` that calls a small Lambda (`${RESOURCE_PREFIX}-ci-hook`, checks the webhook secret), which starts the CodeBuild project `${RESOURCE_PREFIX}-ci`. The build clones that commit, runs `ci/check.sh` (unit tests, then the stand-in eval, which fails on any wrong payment) and posts `running`, then `success` or `failed`, as the GitLab commit status. Its GitLab token is a 7-day project access token kept only in SSM Parameter Store.
