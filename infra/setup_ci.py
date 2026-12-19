@@ -78,8 +78,9 @@ phases:
       - cd /tmp/src && set -o pipefail && bash ci/check.sh 2>&1 | tee /tmp/check.log
   post_build:
     commands:
-      - SUMMARY="$(grep -Eo '[0-9]+ passed' /tmp/check.log | tail -1), stand-in eval $(grep -c '"pass": true' /tmp/check.log) of $(grep -c '"pass"' /tmp/check.log) sets pass with 0 wrong payments"
-      - cd /tmp/src && if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then bash ci/status.sh success "$SUMMARY"; else bash ci/status.sh failed "check failed, see the build log"; fi
+      - |
+        SUMMARY="$(grep -Eo '[0-9]+ passed' /tmp/check.log | tail -1), stand-in eval $(grep -c '"pass": true' /tmp/check.log) of $(grep -c '"pass"' /tmp/check.log) sets pass with 0 wrong payments"
+        cd /tmp/src && if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then bash ci/status.sh success "$SUMMARY"; else bash ci/status.sh failed "check failed, see the build log"; fi
 """
 
 HOOK_CODE = '''import hmac, json, os, boto3
