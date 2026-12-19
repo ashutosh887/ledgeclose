@@ -188,5 +188,10 @@ aws lambda add-permission --function-name "$FUNCTION_NAME" --statement-id public
   --action lambda:InvokeFunction --principal "*" --invoked-via-function-url >/dev/null 2>&1 || true
 
 URL="$(aws lambda get-function-url-config --function-name "$FUNCTION_NAME" --query FunctionUrl --output text)"
+# CloudFront (infra/setup_cdn.py) caches /help/* images under fixed names: drop them so the new ones show.
+CDN_ID="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('cdn_id',''))" "$AWS_RESOURCES_FILE" 2>/dev/null || true)"
+if [ -n "$CDN_ID" ]; then
+  aws cloudfront create-invalidation --distribution-id "$CDN_ID" --paths "/help/*" "/" >/dev/null && log "CloudFront: /help/* invalidated"
+fi
 log "ready: image ${IMAGE_TAG} (first request after idle runs one close: allow up to a minute)"
 echo "${URL%/}"
