@@ -16,3 +16,4 @@ out/
 web/node_modules/
 cash_snapshot/*
 !cash_snapshot/.gitkeep
+.uv-cache/
