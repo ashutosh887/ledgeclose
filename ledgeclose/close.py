@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .safe_io import cell
 from .intercompany import ACCT_PAYABLE, ACCT_RECEIVABLE, fmt_inr, to_paise
 from .records import Close, num
 
@@ -86,7 +87,7 @@ def _write_csv(path: Path, cols: list[str], rows: list[dict]) -> None:
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
         w.writeheader()
-        w.writerows(rows)
+        w.writerows({k: cell(v) for k, v in r.items()} for r in rows)
 
 
 def _period(c: Close) -> tuple[date, date]:

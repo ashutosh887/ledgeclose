@@ -1,0 +1,24 @@
+# GitLab CI: the same check `make ship` runs and posts as the commit status (ci/check.sh): every unit test,
+# then the stand-in eval, which fails on any wrong payment. Offline: no model calls, no AWS.
+# Runners are not enabled on this GitLab yet, so pipelines are created only when the project variable
+# LEDGECLOSE_CI is "1" (Settings > CI/CD > Variables). Set it once a runner is available; nothing else changes.
+workflow:
+  rules:
+    - if: '$LEDGECLOSE_CI == "1"'
+
+stages: [test]
+
+variables:
+  LEDGECLOSE_OFFLINE: "1"
+  UV_CACHE_DIR: "$CI_PROJECT_DIR/.uv-cache"
+
+check:
+  stage: test
+  image: python:3.12-slim
+  cache:
+    key: uv-$CI_COMMIT_REF_SLUG
+    paths: [.uv-cache]
+  before_script:
+    - pip install --quiet uv
+  script:
+    - bash ci/check.sh

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useTheme } from "next-themes"
-import {
+import { FileArchive, GitCommitHorizontal,
   ArrowRight, Bot, CalendarClock, Check, FileScan, FlaskConical, GitMerge, Hand, IndianRupee, KeyRound, Landmark, Mail,
   MessageSquareText, Moon, PenLine, Receipt, ScanSearch, Scale, ShieldAlert, ShieldCheck, Sun, Wallet, X, type LucideIcon,
 } from "lucide-react"
@@ -384,6 +384,16 @@ const FEATURES: Feature[] = [
     icon: IndianRupee, title: "India checks", span: "lg:col-span-4",
     line: "Input tax credit is gated on GSTR-2B, and MSME vendors are tracked on the 45-day payment clock.",
     visual: <div className="flex flex-wrap gap-2"><Chip>GSTR-2B gate</Chip><Chip>MSME 45 days</Chip></div>,
+  },
+  {
+    icon: FileArchive, title: "The close in one ZIP", span: "lg:col-span-6", tone: "var(--pay)",
+    line: "Exception list, journals, trial balance, receipts and the policy, with a SHA-256 manifest. Same input, same close; exported cells cannot run as spreadsheet formulas.",
+    visual: <div className="flex flex-wrap gap-2"><Chip>SHA-256 manifest</Chip><Chip>formula-safe CSV</Chip><Chip>.zip input</Chip></div>,
+  },
+  {
+    icon: GitCommitHorizontal, title: "Checked on every push", span: "lg:col-span-6",
+    line: "Every commit runs the unit tests and the eval on a clean copy and posts the result to GitLab. Any wrong payment fails it.",
+    visual: <div className="flex flex-wrap gap-2"><Chip tone="var(--pay)"><Check className="size-3" />GitLab commit status</Chip><Chip>0 wrong payments required</Chip></div>,
   },
 ]
 

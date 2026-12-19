@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import archive, aws_guards, guard, intercompany, metrics, msme, risk, skills, xray
+from . import archive, aws_guards, guard, intercompany, metrics, msme, risk, safe_io, skills, xray
 from . import patterns as fraud_patterns
 from .close import _period, close_books
 from .memory import open_memory
@@ -286,7 +286,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     tr.step("intercompany", "reconcile", {"entries": len(c.tables["ic"])}, {"balanced": ic["balanced"], "exceptions": len(ic["exceptions"])}, tm["ms"])
 
     out.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(decisions).to_csv(out / "decisions.csv", index=False)
+    safe_io.frame(pd.DataFrame(decisions)).to_csv(out / "decisions.csv", index=False)
     ex_cols = ["invoice_id", "company_id", "vendor_id", "amount", "codes", "explanation", "guard"]
     if has_2b:
         ex_cols.append("itc_at_risk")
@@ -297,9 +297,9 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             ((1, 0) if kind.get(e["invoice_id"]) == "ask" else (2, 0))
         exceptions.sort(key=rank)
         ex_cols += ["msme_due_date", "msme_days_left"]
-    pd.DataFrame(exceptions, columns=ex_cols).to_csv(out / "exceptions.csv", index=False)
+    safe_io.frame(pd.DataFrame(exceptions, columns=ex_cols)).to_csv(out / "exceptions.csv", index=False)
     je = [dict(ref=e["ref"], **ln) for e in ic["eliminations"] for ln in e["lines"]]
-    pd.DataFrame(je).to_csv(out / "journal_entries.csv", index=False)
+    safe_io.frame(pd.DataFrame(je)).to_csv(out / "journal_entries.csv", index=False)
     (out / "intercompany.json").write_text(json.dumps(ic, indent=1, default=str))
     tr.close()
     pay_tool.close()
@@ -367,6 +367,11 @@ if __name__ == "__main__":
     ap.add_argument("--memory", help="persistent memory shared across runs: a SQLite path (out/memory.sqlite) or ddb://<table> / 'ddb' for DynamoDB")
     ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
     a = ap.parse_args()
+    try:
+        a.data = str(safe_io.open_input(Path(a.data)))  # a folder, or a .zip of one
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        raise SystemExit(2)
     errs, warns = check_inputs(Path(a.data))
     for w in warns:
         print(f"warning: {w}", file=sys.stderr)

@@ -1,11 +1,11 @@
 import type { ReactNode } from "react"
-import { ArrowRight, Check, ChevronRight } from "lucide-react"
+import { ArrowRight, Check, ChevronRight, Download } from "lucide-react"
 import { useRun } from "@/lib/store"
 import { fmtDate, fmtInt, fmtINR, fmtINRShort } from "@/lib/format"
 import { buildChecklist, progressOf } from "@/lib/checklist"
 import type { Go, ScreenId } from "@/lib/nav"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CountUp, ScreenSkeleton, StatusPill, type Tone } from "@/components/bits"
@@ -178,7 +178,10 @@ export default function Home({ go }: { go: Go }) {
         <Card className="gap-0 py-0">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 sm:px-6">
             <CardTitle className="text-[16px] font-semibold">What needs you next</CardTitle>
-            <Button variant="ghost" size="sm" onClick={goTo("checklist")}>Full checklist<ArrowRight /></Button>
+            <div className="flex items-center gap-1">
+              <a className={buttonVariants({ variant: "ghost", size: "sm" })} href="/api/close-pack" download><Download />Close pack</a>
+              <Button variant="ghost" size="sm" onClick={goTo("checklist")}>Full checklist<ArrowRight /></Button>
+            </div>
           </div>
           <ul className="divide-y">
             {open.slice(0, 4).map((t) => (

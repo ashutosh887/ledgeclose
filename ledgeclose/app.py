@@ -24,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -919,6 +919,34 @@ def api_policy() -> dict:
 @app.get("/api/policy.txt", response_class=PlainTextResponse)
 def api_policy_text() -> str:
     return guard.policy_text()
+
+
+CLOSE_PACK_FILES = ("exception_list.md", "exceptions.csv", "decisions.csv", "journal_entries.csv", "ap_journal.csv", "accruals.csv",
+                    "trial_balance.csv", "close_checklist.csv", "close_summary.json", "intercompany.json", "run_meta.json",
+                    "timeline.json", "payments.jsonl")
+
+
+@app.get("/api/close-pack")
+def api_close_pack() -> Response:
+    """The close in one ZIP: the sealed exception list, decisions, journals, trial balance, checklist, payment receipts
+    and the guard policy they were decided under, plus a MANIFEST with the SHA-256 of every file."""
+    import hashlib
+    import io
+    import zipfile
+    meta()
+    rd = run_dir()
+    files = [(n, (rd / n).read_bytes()) for n in CLOSE_PACK_FILES if (rd / n).is_file()]
+    if not files:
+        raise HTTPException(404, "no close has run yet")
+    files.append(("policy/pay.cedar", guard.policy_text().encode()))
+    files.append(("MANIFEST.txt", "".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n" for n, b in files).encode()))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in files:
+            z.writestr(n, b)
+    run_id = str((meta() or {}).get("run_id") or "run")[:12]
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="ledgeclose-close-pack-{run_id}.zip"', "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- sign-off

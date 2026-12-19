@@ -4,6 +4,8 @@ import { useRun } from "@/lib/store"
 import { AREAS, buildChecklist, companyStatus, progressOf } from "@/lib/checklist"
 import { fmtInt, fmtINRShort, shortHash } from "@/lib/format"
 import type { Go } from "@/lib/nav"
+import { Download } from "lucide-react"
+import { buttonVariants } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Empty, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, TONE_VAR, ScreenSkeleton } from "@/components/bits"
 
@@ -30,6 +32,10 @@ export default function Checklist({ go }: { go: Go }) {
         title="Checklist"
         meta={<span className="num">{prog.done} of {prog.total} tasks done. Status comes from the run itself; a task closes when its figures do.</span>}
         actions={
+          <>
+          <a className={buttonVariants({ variant: "outline", size: "sm" })} href="/api/close-pack" download title="Exception list, decisions, journals, trial balance, checklist, payment receipts and the guard policy, with a SHA-256 manifest">
+            <Download />Close pack (ZIP)
+          </a>
           <Segmented
             label="Show"
             value={filter}
@@ -40,6 +46,7 @@ export default function Checklist({ go }: { go: Go }) {
               { value: "done", label: "Done", count: tasks.filter((t) => t.tone === "done").length },
             ]}
           />
+          </>
         }
       />
 

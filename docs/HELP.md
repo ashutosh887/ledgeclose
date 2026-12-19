@@ -88,7 +88,8 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 | Guard mutation testing | 20 / 20 mutants killed |
 | Stress tests | 53 / 53 |
 | Tests | 359 pass |
-| CI | `make ci` runs `ci/check.sh` (tests, then the stand-in eval). After every push, `make ship` runs it on a clean copy of the commit and posts the result to GitLab as the commit status (`ci/report.sh`) |
+| CI | `make ci` runs `ci/check.sh` (tests, then the stand-in eval). After every push, `make ship` runs it on a clean copy of the commit and posts the result to GitLab as the commit status (`ci/report.sh`). `.gitlab-ci.yml` runs the same check as a GitLab pipeline once runners are enabled (`LEDGECLOSE_CI=1`) |
+| Close pack | Checklist › Close pack (ZIP): exception list, decisions, journals, trial balance, checklist, payment receipts and the policy, with a SHA-256 manifest. Exports are spreadsheet-safe; `make run` also takes a .zip |
 
 ## AWS services
 
