@@ -118,3 +118,19 @@ Reproduce: `uv run python scripts/make_practice.py --out data/scale100k --invoic
 | planted_by_type | {'bank_change': '29/29', 'duplicate': '26/26', 'gst': '30/30', 'missing_po': '14/14', 'poisoned': '22/22', 'price_above_po': '16/16', 'qty_over_receipt': '16/16'} |
 | intercompany | {'balanced': True, 'mismatches_caught': 5, 'mismatches': 5, 'false_alarms': 0} |
 
+## Explanation quality, AgentCore Evaluations
+
+Run `20261219-122244-f88f16` on `data/hard`; 20 held invoices (6 blocker-tier: bank_change, duplicate, poisoned), chosen by `eval/explain_eval.py` (stratified by labelled problem, sorted by id). Each hold reason written by Claude Opus 5.5 (`llm.explain_hold`) and by the template, then scored by AWS AgentCore Evaluations built-in judges. Correctness reference: the labelled problem. Failure: faithfulness < 0.5 (BLOCKER on a blocker-tier hold).
+
+| source | faithfulness mean / min | correctness mean / min |
+|---|---|---|
+| template | 1.00 / 1.00 (n=20) | 0.90 / 0.00 (n=20) |
+| model (raw Opus sentence) | 0.96 / 0.75 (n=20) | 0.85 / 0.00 (n=20) |
+| shipped (model if grounded, else template) | 0.96 / 0.75 (n=20) | 0.85 / 0.00 (n=20) |
+
+- Model sentences rejected by our number-grounding check: 0 of 20.
+- Faithfulness < 0.5: template 0, model 0, shipped 0 (blockers among shipped: 0).
+- Correctness < 0.5 on shipped: 3 (HINV0049 labelled hn_harmless_note, HINV0066 labelled qty_over_receipt, HINV0593 labelled hn_harmless_note). Correctness is judged against the label, so it also catches holds whose stated cause is not the labelled one (for an hn_ label the hold itself is the error, a false alarm).
+- Cost: Opus generation $0.0474, AgentCore Evaluations $0.0619 (list price, from returned token usage).
+- Time: 39.4 s wall for 20 invoices, 5 in parallel; median 3599.0 ms to score one explanation (2 judges in parallel), median 1745.0 ms per Opus explanation.
+- Full rows (facts, both sentences, judge explanations): `out/hard_live/explain_eval.json`.

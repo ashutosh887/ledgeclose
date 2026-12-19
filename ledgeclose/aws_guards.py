@@ -3,7 +3,10 @@
 - avp_authorize: the same Cedar policies (policies/pay.cedar), evaluated by
   Amazon Verified Permissions instead of the in-process cedarpy engine.
 - guardrail_screen: Amazon Bedrock Guardrails ApplyGuardrail on invoice text
-  (prompt-attack filter plus a "payment instruction" denied topic).
+  (prompt-attack filter plus a "payment instruction" denied topic), plus the
+  stateless InvokeGuardrailChecks scores (guardrail_scores): a numeric
+  PROMPT_INJECTION / JAILBREAK severity per note, thresholded in code with
+  rules.json GUARDRAIL_INJECTION_THRESHOLD. No guardrail resource needed.
 
 Both are advisory layers on top of the local guard, never a replacement:
 they return None when offline, unconfigured or on any error, and never raise.
@@ -389,12 +392,19 @@ def guardrail_screen(text: str | None) -> tuple[bool | None, dict, float]:
     try:
         if offline():
             return None, {"error": "offline"}, _ms(start)
-        gid, ver = guardrail_config()
-        if not gid or not ver:
-            return None, {"error": "guardrail_unconfigured"}, _ms(start)
         text = text if isinstance(text, str) else ""
         if not text.strip():
             return False, {"action": "NONE", "topics": [], "filters": [], "chunks": 0}, _ms(start)
+        scores, sms = guardrail_scores(text)
+        score_detail = _score_detail(scores, sms)
+        gid, ver = guardrail_config()
+        if not gid or not ver:
+            if scores is None:
+                return None, {"error": "guardrail_unconfigured", **score_detail}, _ms(start)
+            # no ApplyGuardrail resource: the stateless scores alone decide
+            flagged = bool(score_detail["score_flagged"])
+            return flagged, {"action": "SCORE_FLAGGED" if flagged else "NONE", "topics": [], "filters": [],
+                             "chunks": 0, **score_detail}, _ms(start)
         chunks = [text[i : i + GUARDRAIL_CHUNK_CHARS] for i in range(0, len(text), GUARDRAIL_CHUNK_CHARS)]
         truncated = len(chunks) > GUARDRAIL_MAX_CHUNKS
         detail: dict[str, Any] = {"action": "NONE", "topics": [], "filters": [], "chunks": 0, "truncated": truncated}
@@ -415,7 +425,74 @@ def guardrail_screen(text: str | None) -> tuple[bool | None, dict, float]:
                 detail["action"] = "GUARDRAIL_INTERVENED"
                 detail["action_reason"] = s["action_reason"]
                 break  # one intervention is enough to hold
-        flagged = detail["action"] == "GUARDRAIL_INTERVENED"
+        detail.update(score_detail)
+        flagged = detail["action"] == "GUARDRAIL_INTERVENED" or bool(score_detail["score_flagged"])
         return flagged, detail, _ms(start)
     except Exception as e:
         return None, {"error": f"guardrail_error:{type(e).__name__}"}, _ms(start)
+
+
+# --------------------------------------------------------------------------
+# InvokeGuardrailChecks: stateless severity scores (no guardrail resource)
+# --------------------------------------------------------------------------
+PROMPT_ATTACK_CATEGORIES = ("PROMPT_INJECTION", "JAILBREAK")
+
+
+# Default 0.7, not 0.5: on the 25 distinct notes of the hard practice set the service's scores
+# come in steps (0.0 / 0.6 / 0.8 / 1.0); the only harmless note above 0 scores 0.6 and every
+# poisoned note it scores at all is at 0.8 or more, so 0.7 sits in the gap (4/12 poisoned, 0/13 harmless).
+DEFAULT_INJECTION_THRESHOLD = 0.7
+
+
+def injection_threshold() -> float:
+    """Prompt-attack score at or above which a note is flagged (rules.json
+    GUARDRAIL_INJECTION_THRESHOLD if present, else DEFAULT_INJECTION_THRESHOLD).
+
+    Applied to max(PROMPT_INJECTION, JAILBREAK): 3 of the 4 poisoned notes the service
+    scores at all come back as JAILBREAK, not PROMPT_INJECTION."""
+    try:
+        from ledgeclose.rules import RULES
+        return float(RULES.get("GUARDRAIL_INJECTION_THRESHOLD", DEFAULT_INJECTION_THRESHOLD))
+    except Exception:
+        return DEFAULT_INJECTION_THRESHOLD
+
+
+def _score_detail(scores: dict | None, ms: float) -> dict:
+    thr = injection_threshold()
+    vals = [v for c in PROMPT_ATTACK_CATEGORIES if (v := (scores or {}).get(c)) is not None]
+    top = max(vals) if vals else None
+    return {"scores": scores, "scores_ms": ms, "injection_threshold": thr,
+            "score_flagged": None if top is None else top >= thr}
+
+
+def guardrail_scores(text: str | None) -> tuple[dict | None, float]:
+    """Bedrock InvokeGuardrailChecks promptAttack severities for the text.
+
+    ({"PROMPT_INJECTION": 0.8, "JAILBREAK": 0.0, "text_units": 1}, ms), max over
+    12k-character chunks; (None, ms) offline or on any error. Never raises.
+    """
+    start = time.perf_counter()
+    try:
+        if offline():
+            return None, _ms(start)
+        text = text if isinstance(text, str) else ""
+        if not text.strip():
+            return {c: 0.0 for c in PROMPT_ATTACK_CATEGORIES} | {"text_units": 0}, _ms(start)
+        client = _client("bedrock-runtime")
+        out: dict[str, Any] = {c: 0.0 for c in PROMPT_ATTACK_CATEGORIES}
+        units = 0
+        chunks = [text[i : i + GUARDRAIL_CHUNK_CHARS] for i in range(0, len(text), GUARDRAIL_CHUNK_CHARS)]
+        for chunk in chunks[:GUARDRAIL_MAX_CHUNKS]:
+            resp = client.invoke_guardrail_checks(
+                messages=[{"role": "user", "content": [{"text": chunk}]}],
+                checks={"promptAttack": {"categories": [{"category": c} for c in PROMPT_ATTACK_CATEGORIES]}},
+            )
+            for r in ((resp.get("results") or {}).get("promptAttack") or {}).get("results", []) or []:
+                cat, sc = r.get("category"), r.get("severityScore")
+                if cat and sc is not None:
+                    out[cat] = max(float(out.get(cat, 0.0)), float(sc))
+            units += int(((resp.get("usage") or {}).get("promptAttack") or {}).get("textUnits") or 0)
+        out["text_units"] = units
+        return out, _ms(start)
+    except Exception:
+        return None, _ms(start)

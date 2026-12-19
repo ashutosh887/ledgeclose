@@ -36,7 +36,7 @@ except Exception:  # the model layer is optional; code decides without it
 # not confirmed against this account's bill (UNVERIFIED): Verified Permissions $5 per million authorization
 # requests; Bedrock Guardrails $0.15 per 1,000 text units per policy (we use 2: content filter + denied topic).
 AVP_USD_PER_CALL = 5.0 / 1_000_000
-GUARDRAIL_USD_PER_TEXT_UNIT = 2 * 0.15 / 1000
+GUARDRAIL_USD_PER_TEXT_UNIT = 3 * 0.15 / 1000  # ApplyGuardrail (filter + topic) + prompt-attack check; UNVERIFIED list price
 
 SIGNOFF_REASONS = {"above_auto_pay_limit", "risk_needs_signoff"}  # guard denials a controller's signature can lift
 AUTO_PAY_LIMIT = float(RULES["AUTO_PAY_LIMIT"])  # rupees; above this a human signs (policy tier in pay.cedar)

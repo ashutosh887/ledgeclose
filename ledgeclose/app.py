@@ -478,6 +478,9 @@ def api_explain(invoice_id: str) -> dict:
            "cost_usd": round(res.cost_usd, 6) if res else 0.0,
            "latency_ms": round(res.latency_ms, 1) if res else 0.0,
            "input_tokens": res.input_tokens if res else 0, "output_tokens": res.output_tokens if res else 0}
+    from . import agentcore_eval  # AgentCore Evaluations: faithfulness + correctness of the sentence; None offline
+    out["evaluation"] = agentcore_eval.score_explanation(facts, sentence, res.model_id if res is not None and res.ok else None,
+                                                         latency_ms=res.latency_ms if res else None)
     with _EXPLAIN_LOCK:
         _EXPLAINED[key] = out
     return {**out, "cached": False}
@@ -593,6 +596,9 @@ def api_cash_explain(order_id: str) -> dict:
     out = {"order_id": order_id, "text": sentence, "source": "model" if res is not None and res.ok else "template",
            "model": res.model_id if res else None, "cost_usd": round(res.cost_usd, 6) if res else 0.0,
            "latency_ms": round(res.latency_ms, 1) if res else 0.0}
+    from . import agentcore_eval
+    out["evaluation"] = agentcore_eval.score_explanation(facts, sentence, out["model"] if out["source"] == "model" else None,
+                                                         latency_ms=out["latency_ms"])
     ex = cash_dir() / "explanations.json"
     with _EXPLAIN_LOCK:
         cur = json.loads(ex.read_text()) if ex.exists() else {}
