@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import aws_guards, guard, intercompany, metrics, risk, skills, xray
+from . import archive, aws_guards, guard, intercompany, metrics, risk, skills, xray
 from . import patterns as fraud_patterns
 from .close import close_books
-from .memory import Memory
+from .memory import open_memory
 from .payexec import PayExecutor
 from .records import load, num
 from .rules import RULES, patterns
@@ -74,7 +74,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     ver = Verifier(c.tables)
     dup = skills.DuplicateIndex()
     use_avp = os.environ.get("LEDGECLOSE_AVP", "1") == "1" and aws_guards.avp_config()[0] is not None and not aws_guards.offline()
-    mem = Memory(memory) if memory else Memory()  # fresh in-memory unless a persistent path is given
+    mem = open_memory(memory)  # fresh in-memory unless a SQLite path or ddb://<table> is given
     out.mkdir(parents=True, exist_ok=True)
     pay_tool = PayExecutor(out / "payments.jsonl", guard.signing_key_for_executor(), guard.POLICY_HASH)
     budget = llm.Budget(budget_usd) if llm is not None and hasattr(llm, "Budget") else None
@@ -114,12 +114,21 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         iid, inv, failed, gd, proposal = st["iid"], st["inv"], st["failed"], st["gd"], st["proposal"]
         paid = False
         if gd.allowed and not failed:
+            # claim the payment in memory first: a conditional write, so a concurrent or repeated run is refused
+            # by the store itself (DynamoDB) before any money moves; released if the executor then refuses
+            if not mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id):
+                tr.step(iid, "memory_claim", {}, {"refused": "already_paid_concurrently"}, 0.0)
+                _put({"invoice_id": iid, "decision": "hold", "payee_vendor_id": "", "payee_bank_account": "",
+                      "pay_amount": "", "reasons": "already_paid_concurrently"})
+                tr.step(iid, "decision", {}, {"decision": "hold", "reasons": "already_paid_concurrently"}, 0.0)
+                return
             with tr.timed() as tm:
                 paid, refusal = pay_tool.pay(proposal, gd.token)
+            if not paid:
+                mem.release_payment(iid, run_id)
             tr.step(iid, "pay_executor", {"payee_vendor_id": proposal["payee_vendor_id"], "amount": proposal["pay_amount"]},
                     {"paid": paid, "refusal": refusal}, tm["ms"])
         if paid:
-            mem.record_payment(inv, proposal["pay_amount"], proposal["payee_bank_account"], run_id)
             _put({**proposal, "decision": "pay", "reasons": ""})
         else:
             codes = [f.code for f in failed] or [r for r in gd.reasons]
@@ -258,6 +267,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     meta["close"] = {k: cl[k] for k in ("companies", "companies_closed", "companies_pending_signoff", "trial_balance_ok",
                                         "accruals_total", "exception_list_sha256") if k in cl}
     # post-deploy loop: CloudWatch metrics (alarm on any unguarded payment) and X-Ray export; no-ops offline
+    meta["archive"] = archive.archive_run(out, run_id, traces / f"{run_id}.jsonl")  # S3, sealed; no-op offline
     meta["published"] = {"metrics": metrics.publish_run(meta, run_id, Path(data).name),
                          "xray": (xray.export_trace(traces / f"{run_id}.jsonl", Path(data).name) or {}).get("sent")}
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
@@ -271,7 +281,7 @@ if __name__ == "__main__":
     ap.add_argument("--traces", default="traces")
     ap.add_argument("--budget-usd", type=float, default=2.0)
     ap.add_argument("--explain", action="store_true", help="have the large model word each hold explanation (costs one call per hold)")
-    ap.add_argument("--memory", help="persistent memory (SQLite) shared across runs, e.g. out/memory.sqlite")
+    ap.add_argument("--memory", help="persistent memory shared across runs: a SQLite path (out/memory.sqlite) or ddb://<table> / 'ddb' for DynamoDB")
     ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
     a = ap.parse_args()
     appr = set(Path(a.approvals).read_text().split()) if a.approvals else set()

@@ -173,7 +173,8 @@ def run_pipeline(data: Path) -> dict:
         out_dir().mkdir(parents=True, exist_ok=True)
         (out_dir() / "approvals.txt").write_text("\n".join(sorted(approvals)) + ("\n" if approvals else ""))
         budget = float(os.environ.get("LEDGECLOSE_BUDGET_USD", "2.0"))
-        m = pipeline.run(data, run_dir(), traces_dir(), approvals=approvals, budget_usd=budget)
+        m = pipeline.run(data, run_dir(), traces_dir(), approvals=approvals, budget_usd=budget,
+                     memory=os.environ.get("LEDGECLOSE_MEMORY") or None)
         # store a repo-relative data label so the page never shows the link target
         m["data"] = label(data)
         (run_dir() / "run_meta.json").write_text(json.dumps(m, indent=1))

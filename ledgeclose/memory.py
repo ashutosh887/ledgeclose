@@ -7,9 +7,12 @@ What the agent remembers between closes:
 - every bank account a vendor has actually been paid to, with first and last use;
 - every human override, so the next run's report shows the history of that vendor.
 Opt-in with --memory <path>; evals use a fresh memory so they are repeatable.
+open_memory("ddb://<table>") selects the DynamoDB backend (memory_ddb.DynamoMemory), same interface.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import sqlite3
 import time
@@ -57,12 +60,23 @@ class Memory:
         return {"accounts_paid": [dict(zip(("bank_account", "first_paid", "last_paid", "times"), a)) for a in accts],
                 "overrides": [dict(zip(("invoice_id", "label", "problem", "by", "at"), o)) for o in ovr]}
 
-    def record_payment(self, inv: dict, total: float, bank_account: str, run_id: str) -> None:
+    def record_payment(self, inv: dict, total: float, bank_account: str, run_id: str) -> bool:
+        """Record a released payment. False if this invoice was already recorded."""
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
-        self.db.execute("insert or ignore into payments values (?,?,?,?,?,?,?,?)",
+        cur = self.db.execute("insert or ignore into payments values (?,?,?,?,?,?,?,?)",
                         (inv["invoice_id"], inv["vendor_id"], norm_no(inv.get("invoice_no", "")), inv.get("po_id", ""), total, bank_account, run_id, now))
         self.db.execute("insert into vendor_accounts values (?,?,?,?,1) on conflict(vendor_id, bank_account) do update set last_paid=excluded.last_paid, times=times+1",
                         (inv["vendor_id"], bank_account, now, now))
+        return cur.rowcount == 1
+
+    def release_payment(self, invoice_id: str, run_id: str) -> bool:
+        """Undo a claim made by record_payment in this run, when the pay itself then failed."""
+        r = self.db.execute("select vendor_id, bank_account from payments where invoice_id=? and run_id=?", (invoice_id, run_id)).fetchone()
+        if not r:
+            return False
+        self.db.execute("delete from payments where invoice_id=? and run_id=?", (invoice_id, run_id))
+        self.db.execute("update vendor_accounts set times=times-1 where vendor_id=? and bank_account=?", r)
+        return True
 
     def record_override(self, invoice_id: str, vendor_id: str, label: str, problem: str, by: str) -> None:
         self.db.execute("insert into overrides values (?,?,?,?,?,?)", (invoice_id, vendor_id, label, problem, by, time.strftime("%Y-%m-%dT%H:%M:%S")))
@@ -70,3 +84,41 @@ class Memory:
 
     def commit(self) -> None:
         self.db.commit()
+
+    def close(self) -> None:
+        self.db.commit()
+        self.db.close()
+
+
+def _ddb_table(spec: str) -> str:
+    table = spec[len("ddb://"):].strip("/") if spec.startswith("ddb://") else ""
+    if not table:
+        table = os.environ.get("LEDGECLOSE_MEMORY_TABLE", "").strip()
+    if not table:
+        try:
+            raw = os.environ.get("LEDGECLOSE_AWS_RESOURCES", "").strip()
+            res = json.loads(raw) if raw else json.loads((Path(__file__).resolve().parent.parent / "out" / "aws_resources.json").read_text())
+            table = (res or {}).get("memory_table", "")
+        except Exception:
+            table = ""
+    if not table:
+        raise ValueError("ddb memory: no table (use ddb://<table>, LEDGECLOSE_MEMORY_TABLE or memory_table in out/aws_resources.json)")
+    return table
+
+
+def open_memory(spec: Path | str | None = None):
+    """None -> fresh in-memory SQLite (repeatable evals); "ddb://<table>" or "ddb" -> DynamoDB; any other value -> SQLite file.
+
+    "ddb://" or "ddb" with no table name reads LEDGECLOSE_MEMORY_TABLE, then memory_table in out/aws_resources.json.
+    The DynamoDB backend never falls back to a fresh memory: that would let a re-run pay twice.
+    """
+    if spec is None or spec == "":
+        return Memory()
+    s = str(spec)
+    if s == "ddb" or s.startswith("ddb://"):
+        if os.environ.get("LEDGECLOSE_OFFLINE", "").strip().lower() in {"1", "true", "yes"}:
+            raise RuntimeError("ddb memory requested but LEDGECLOSE_OFFLINE is set; use a SQLite path offline")
+        from .memory_ddb import DynamoMemory
+
+        return DynamoMemory(_ddb_table(s))
+    return Memory(spec)
