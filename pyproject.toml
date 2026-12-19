@@ -6,10 +6,17 @@ requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.45.5",
     "cedarpy>=4.12.2",
+    "fastapi>=0.168.3",
     "networkx>=3.7",
     "pandas>=3.1.2",
     "pytest>=9.2.0",
+    "uvicorn>=0.58.0",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+]
