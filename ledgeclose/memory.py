@@ -48,6 +48,9 @@ class Memory:
         r = self.db.execute(q, (inv["invoice_id"], inv["vendor_id"], norm_no(inv.get("invoice_no", "")), inv.get("po_id", ""), total)).fetchone()
         return dict(zip(("invoice_id", "run_id", "paid_at"), r)) if r else None
 
+    def has_history(self) -> bool:
+        return self.db.execute("select 1 from payments limit 1").fetchone() is not None
+
     def vendor_history(self, vendor_id: str) -> dict:
         accts = self.db.execute("select bank_account, first_paid, last_paid, times from vendor_accounts where vendor_id=?", (vendor_id,)).fetchall()
         ovr = self.db.execute("select invoice_id, label, problem, by, at from overrides where vendor_id=? order by at desc limit 5", (vendor_id,)).fetchall()

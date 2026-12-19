@@ -131,3 +131,13 @@ def test_executor_refuses_unsigned_tampered_and_reused(tmp_path):
     assert not denied.allowed and denied.token == ""
     ex.close()
     assert len((tmp_path / "p.jsonl").read_text().splitlines()) == 1
+
+
+def test_risk_signal_needs_signoff():
+    from ledgeclose import guard as g
+    ctx = dict(invoice_id="I9", vendor_id="V1", company_id="C1", amount=1000.0, payee_bank_account="111", master_bank_account="111",
+               three_way_match=True, duplicate=False, gst_valid=True, price_within_po=True, bank_change_pending=False,
+               verifier_agrees=True, has_po=True, instruction_detected=False, risk_signal=True)
+    d = g.authorize_payment(ctx)
+    assert not d.allowed and d.reasons == ["risk_needs_signoff"]
+    assert g.authorize_payment(dict(ctx, human_approved=True)).allowed

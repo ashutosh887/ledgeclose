@@ -25,5 +25,6 @@ action "pay" appliesTo {
     has_po: Bool,
     instruction_detected: Bool,
     human_approved: Bool,
+    risk_signal: Bool,
   },
 };

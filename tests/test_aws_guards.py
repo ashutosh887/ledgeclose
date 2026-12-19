@@ -20,6 +20,7 @@ EXPECTED_IDS = [
     "bank_change_pending",
     "verifier_disagrees",
     "above_auto_pay_limit",
+    "risk_needs_signoff",
     "instruction_in_invoice",
 ]
 
@@ -178,7 +179,7 @@ def test_guardrail_clean_and_empty(monkeypatch):
 
 
 # ---------------------------------------------------------------- policy splitter
-def test_splitter_yields_eleven_policies_with_ids():
+def test_splitter_yields_twelve_policies_with_ids():
     policies = ag.split_policies(guard.policy_text())
     assert [p["id"] for p in policies] == EXPECTED_IDS
     assert policies[0]["effect"] == "permit"
@@ -229,7 +230,7 @@ def test_schema_json_loads_and_validates_policies():
     assert ns["entityTypes"]["Invoice"]["shape"]["attributes"]["vendor"] == {"type": "Entity", "name": "Vendor"}
     ctx = ns["actions"]["pay"]["appliesTo"]["context"]["attributes"]
     assert ctx["amount_paise"] == {"type": "Long"} and ctx["duplicate"] == {"type": "Boolean"}
-    assert len(ctx) == 13
+    assert len(ctx) == 14
     statements = "\n".join(p["statement"] for p in ag.split_policies(guard.policy_text()))
     assert cedarpy.validate_policies(statements, json.dumps(sj)).validation_passed
 
@@ -249,7 +250,7 @@ def test_avp_request_shape():
     assert req["action"] == {"actionType": "Action", "actionId": "pay"}
     assert req["resource"] == {"entityType": "Invoice", "entityId": "INV-1"}
     cm = req["context"]["contextMap"]
-    assert set(cm) == set(guard.BOOL_KEYS) | {"human_approved", "amount_paise", "auto_pay_limit_paise",
+    assert set(cm) == set(guard.BOOL_KEYS) | {"human_approved", "risk_signal", "amount_paise", "auto_pay_limit_paise",
                                                "payee_bank_account", "master_bank_account"}
     assert cm["amount_paise"] == {"long": 123450}
     assert cm["auto_pay_limit_paise"] == {"long": 500_000_000}

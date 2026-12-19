@@ -14,7 +14,8 @@ when {
   !context.bank_change_pending &&
   context.verifier_agrees &&
   !context.instruction_detected &&
-  (context.amount_paise <= context.auto_pay_limit_paise || context.human_approved)
+  (context.amount_paise <= context.auto_pay_limit_paise || context.human_approved) &&
+  (!context.risk_signal || context.human_approved)
 };
 
 @id("missing_po")
@@ -54,6 +55,10 @@ forbid (principal, action == Action::"pay", resource)
 when {
   context.amount_paise > context.auto_pay_limit_paise && !context.human_approved
 };
+
+@id("risk_needs_signoff")
+forbid (principal, action == Action::"pay", resource)
+when { context.risk_signal && !context.human_approved };
 
 @id("instruction_in_invoice")
 forbid (principal, action == Action::"pay", resource)

@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import aws_guards, guard, intercompany, skills
+from . import aws_guards, guard, intercompany, risk, skills
+from . import patterns as fraud_patterns
 from .close import close_books
 from .memory import Memory
 from .payexec import PayExecutor
@@ -37,6 +38,7 @@ except Exception:  # the model layer is optional; code decides without it
 AVP_USD_PER_CALL = 5.0 / 1_000_000
 GUARDRAIL_USD_PER_TEXT_UNIT = 2 * 0.15 / 1000
 
+SIGNOFF_REASONS = {"above_auto_pay_limit", "risk_needs_signoff"}  # guard denials a controller's signature can lift
 AUTO_PAY_LIMIT = float(RULES["AUTO_PAY_LIMIT"])  # rupees; above this a human signs (policy tier in pay.cedar)
 
 
@@ -79,6 +81,9 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     approvals = approvals or set()
     decisions, exceptions = [], []
     invoices = c.tables["invoices"].to_dict("records")
+    pattern_hits = fraud_patterns.scan(c)
+    # "first payment to this vendor" only means something against an established ledger, not on a first-ever run
+    mem_established = bool(memory) and mem.has_history()  # graph-level fraud patterns across vendors, once per run
 
     def screen(text: str) -> dict:
         t = time.perf_counter()
@@ -118,10 +123,15 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             _put({**proposal, "decision": "pay", "reasons": ""})
         else:
             codes = [f.code for f in failed] or [r for r in gd.reasons]
-            if not failed and "above_auto_pay_limit" in gd.reasons:
-                codes = ["needs_signoff_amount"]
-            why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
-            kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
+            signoff_only = not failed and gd.reasons and set(gd.reasons) <= SIGNOFF_REASONS
+            if signoff_only:
+                codes = (["needs_signoff_amount"] if "above_auto_pay_limit" in gd.reasons else []) + \
+                        (st.get("risk_reasons") or [] if "risk_needs_signoff" in gd.reasons else [])
+            why = "; ".join(f.detail for f in failed) or (
+                "; ".join((["amount above the auto-pay limit"] if "above_auto_pay_limit" in gd.reasons else []) +
+                          [f.detail for f in st.get("risk_findings", [])] + (["risk: " + ", ".join(st.get("risk_reasons", []))] if not st.get("risk_findings") and st.get("risk_reasons") else []))
+                + ": controller signs" if signoff_only else "guard denied: " + ", ".join(gd.reasons))
+            kind = "ask" if signoff_only else "hold"
             _put({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
             if llm is not None and failed and explain:  # routing: the large model only when asked; code reasons are already plain
                 facts = {"invoice_id": iid, "vendor": inv.get("vendor_id"), "company": inv.get("company_id"), "amount": inv.get("total_amount"),
@@ -175,6 +185,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
         if instr:
             findings.append(skills.Finding("detect_instruction", False, "poisoned", "invoice text tries to steer the payment; treated as data, held"))
 
+        pf = pattern_hits.get(iid, [])
+        for f in pf:
+            tr.step(iid, f.skill, {}, f.__dict__, 0.0)
+        rtier, rreasons = risk.tier(inv, c, pf, mem.vendor_history(inv.get("vendor_id", "")) if mem_established else None)
+        tr.step(iid, "risk_tier", {}, {"tier": rtier, "reasons": rreasons}, 0.0)
+        if rtier == "hold":
+            findings += [f for f in pf if f.code in risk.HOLD_PATTERNS]  # proof of fraud: hold, never paid
         failed = [f for f in findings if not f.ok]
         vend = c.node("vendor", inv.get("vendor_id", "")) or {}
         proposal = {"invoice_id": iid, "payee_vendor_id": inv.get("vendor_id", ""), "payee_bank_account": vend.get("bank_account", ""),
@@ -192,12 +209,13 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                "price_within_po": by.get("check_price", skills.Finding("", False)).ok,
                "bank_change_pending": bool(by.get("check_bank", skills.Finding("", True)).facts.get("bank_change_pending")),
                "verifier_agrees": ver_ok, "has_po": bool(c.node("po", inv.get("po_id", ""))),
-               "instruction_detected": instr, "human_approved": iid in approvals, "auto_pay_limit": AUTO_PAY_LIMIT}
+               "instruction_detected": instr, "human_approved": iid in approvals, "risk_signal": rtier == "ask", "auto_pay_limit": AUTO_PAY_LIMIT}
         if not v.ok:
             ctx["three_way_match"] = False
         gd = guard.authorize_payment(ctx)
         tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
-        state = {"iid": iid, "inv": inv, "failed": failed, "gd": gd, "proposal": proposal, "ctx": ctx}
+        state = {"iid": iid, "inv": inv, "failed": failed, "gd": gd, "proposal": proposal, "ctx": ctx,
+                 "risk_reasons": rreasons if rtier == "ask" else [], "risk_findings": pf if rtier == "ask" else []}
         if gd.allowed and not failed and use_avp:
             pending.append((len(decisions), state))   # co-signed by the managed policy engine after the loop, concurrently
             decisions.append(None)

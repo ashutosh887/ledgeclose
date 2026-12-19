@@ -108,8 +108,12 @@ def _build_request(ctx: dict) -> tuple[dict, list[dict]]:
     human_approved = ctx.get("human_approved", False)
     if type(human_approved) is not bool:
         raise TypeError("human_approved must be a bool")
+    risk_signal = ctx.get("risk_signal", False)  # a risk pattern (new vendor, split bill, new account): a human signs
+    if type(risk_signal) is not bool:
+        raise TypeError("risk_signal must be a bool")
     context.update(
         human_approved=human_approved,
+        risk_signal=risk_signal,
         amount_paise=_to_paise(ctx.get("amount"), "amount"),
         auto_pay_limit_paise=_to_paise(ctx.get("auto_pay_limit", DEFAULT_AUTO_PAY_LIMIT), "auto_pay_limit"),
         # Both accounts go to Cedar as-is; the comparison happens in the policy.
