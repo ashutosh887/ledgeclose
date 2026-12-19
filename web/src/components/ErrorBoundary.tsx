@@ -4,7 +4,15 @@ import { Component, type ErrorInfo, type ReactNode } from "react"
 export class ErrorBoundary extends Component<{ children: ReactNode; fallback?: (error: Error, reset: () => void) => ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
-  componentDidCatch(error: Error, info: ErrorInfo) { console.error("LedgeClose screen error", error, info.componentStack) }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // a chunk from an older build: reload once to get the current one
+    if (/dynamically imported module|Importing a module script failed/i.test(error.message) && !sessionStorage.getItem("ledgeclose-chunk-reload")) {
+      sessionStorage.setItem("ledgeclose-chunk-reload", "1")
+      window.location.reload()
+      return
+    }
+    console.error("LedgeClose screen error", error, info.componentStack)
+  }
   reset = () => this.setState({ error: null })
   render() {
     const { error } = this.state

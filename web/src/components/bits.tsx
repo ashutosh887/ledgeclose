@@ -1,5 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react"
+import { Info } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { codeInfo, SEVERITY_VAR, type Severity } from "@/lib/codes"
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -25,12 +27,42 @@ export function Panel({
 }
 
 /** Title of the screen, one line of state, and the screen's own actions. */
+/** What each screen means, in one plain line for a finance controller. Run details (period, data, run id)
+ *  sit behind the (i) next to the title. */
+const ABOUT: Record<string, string> = {
+  "Close detail": "Where every invoice ended up: paid, held or waiting for your signature, by company and by reason, with what the close cost and how long it took.",
+  Checklist: "The close tasks for each company and whether each one is done. A task closes when the figures behind it do, not when someone ticks it.",
+  "Ask the close": "Ask a question about this close in plain English. Answers come only from the run's records, and this screen cannot pay or change anything.",
+  Exceptions: "Invoices that were not paid because a check failed, each with the reason. Open one to see every check it went through.",
+  "Sign-off queue": "Clean invoices that still need your signature: large amounts, a risk pattern, a tax-credit gap or a run that looked unusual. Signing sends them back through the same checks.",
+  "Pay guard": "The independent check in front of every payment. Try to force a payment here and see it refused.",
+  "Cash close": "Every customer order followed from the sale to the money in the bank: closed, still pending, or wrong and where it broke.",
+  Reconciliations: "For each payment gateway, courier, store and partner: what we expected to receive against what reached the bank.",
+  Intercompany: "What the group's companies owe each other. Amounts both sides agree on cancel out; the rest are held with a reason.",
+  "Run on new data": "Run the whole close on a new set of files, with the same checks, guard and audit trail.",
+  Policy: "The written rules every payment must pass. Each payment records which version of these rules allowed it.",
+  "Data flow": "How this run's invoices and orders moved through each check, with counts, time and cost per step.",
+  Help: "What each screen does, how a run works and where the proof is.",
+  "Rubric, L1 to L5": "Each judging area, the level we rate it at, what runs for it and where to see it live.",
+}
+
 export function PageHeader({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
+  const about = ABOUT[title]
   return (
     <div className="enter mb-2 flex flex-wrap items-end justify-between gap-4 border-b pb-5">
       <div className="min-w-0 max-w-3xl">
-        <h1 className="display text-[30px] leading-9 font-semibold">{title}</h1>
-        {meta && <div className="mt-1.5 text-[13.5px] leading-6 text-muted-foreground">{meta}</div>}
+        <h1 className="display flex items-center gap-2 text-[30px] leading-9 font-semibold">
+          {title}
+          {meta && about && (
+            <Tooltip>
+              <TooltipTrigger render={<button type="button" aria-label="Run details" className="inline-grid size-6 place-items-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" />}>
+                <Info className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-sm text-[12.5px] leading-5">{meta}</TooltipContent>
+            </Tooltip>
+          )}
+        </h1>
+        {(about || meta) && <p className="mt-1.5 text-[13.5px] leading-6 text-muted-foreground">{about ?? meta}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
