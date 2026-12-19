@@ -88,11 +88,11 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 | Guard mutation testing | 20 / 20 mutants killed |
 | Stress tests | 53 / 53 |
 | Tests | 359 pass |
-| CI | Every push to GitLab `main` runs `ci/check.sh` (tests, then the stand-in eval) in AWS CodeBuild; the result is the GitLab commit status (`infra/setup_ci.py`) |
+| CI | `make ci` runs `ci/check.sh` (tests, then the stand-in eval). A GitLab push starts the same check in AWS CodeBuild (`infra/setup_ci.py`); it reports to GitLab once the GitLab proxy admits AWS |
 
 ## AWS services
 
-Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verified Permissions, Textract, DynamoDB (payment memory), S3 (run archive, data lake), Glue + Athena (close pack), CloudWatch (metrics, alarms, dashboard), SNS (alarm mail), X-Ray (traces), SES (email close), EventBridge Scheduler (nightly close), Lambda + ECR (live link), CodeBuild (CI on every GitLab push), CloudFront (edge TLS and asset cache). All us-east-1.
+Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verified Permissions, Textract, DynamoDB (payment memory), S3 (run archive, data lake), Glue + Athena (close pack), CloudWatch (metrics, alarms, dashboard), SNS (alarm mail), X-Ray (traces), SES (email close), EventBridge Scheduler (nightly close), Lambda + ECR (live link), CodeBuild (CI, started by a GitLab push), CloudFront (edge TLS and asset cache). All us-east-1.
 
 ## Screens
 
@@ -113,6 +113,6 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 
 - P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 real orders traced.
 - P2 skills and graph. Small code skills + 2 model skills over a context graph. No single large prompt. The copilot uses read-only tools.
-- P3 evals and loop. Severity-tiered evals (AWS CodeBuild runs them and the tests on every GitLab push and posts the result as the commit status), blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
+- P3 evals and loop. Severity-tiered evals (`make ci` runs them with the tests; a GitLab push starts the same check in CodeBuild), blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
 - P4 guard and HITL. Two Cedar engines, Guardrail, signed executor, auditable receipts, exception-only sign-off in app and by email.
 - P5 cost and speed. $0.000016 per invoice, 0.19 ms per order, budgets checked in code.

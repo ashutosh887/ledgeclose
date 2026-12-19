@@ -4,7 +4,7 @@ Notable changes, newest first. Times are IST on 2026-12-19.
 
 ## [Unreleased]
 - Hindi payment instructions in Devanagari are caught, and any note in an Indian or Arabic script no rule reads is unsure (the model decides; offline it is held). A repeated invoice id in one input is held as duplicate, not listed as paid.
-- CI runs on GitLab only: a push to `main` fires a webhook that starts AWS CodeBuild, which runs `ci/check.sh` (unit tests, then the stand-in eval, failing on any wrong payment) and posts the result as the GitLab commit status. GitHub Actions and the unused `.gitlab-ci.yml` are removed.
+- CI is GitLab-only: `make ci` runs `ci/check.sh` (unit tests, then the stand-in eval, failing on any wrong payment); a push to `main` fires a GitLab webhook that starts the same check in AWS CodeBuild, set to post the GitLab commit status. GitHub Actions and the unused `.gitlab-ci.yml` are removed.
 - `make run` stops with a clear error when the folder or invoices.csv is missing or empty, and warns on missing required columns or core files (those invoices are held).
 - Animated charts on the home, close detail, exceptions, cash, reconciliation and landing screens. The command palette no longer crashes, and an error boundary keeps one failed screen from blanking the app.
 - Re-measured after the scorer change: the Iteration 0 floor now scores 575 wrong payments on the stand-in set (259 planted problems plus 316 large invoices paid without a signature). Stress tests 53 / 53, 356 unit tests.

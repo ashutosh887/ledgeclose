@@ -61,7 +61,7 @@ const AWS: [string, string][] = [
   ["EventBridge Scheduler", "Nightly close"],
   ["X-Ray", "Per-invoice step traces"],
   ["Lambda + ECR", "Hosts this service"],
-  ["CodeBuild", "Tests and eval on every GitLab push"],
+  ["CodeBuild", "Tests and eval, started by a GitLab push"],
 ]
 
 const NAV: [string, string][] = [["guard", "Pay guard"], ["features", "Features"], ["how", "How it works"], ["proof", "Proof"], ["aws", "Built on"]]
