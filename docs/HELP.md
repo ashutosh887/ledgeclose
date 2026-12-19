@@ -54,7 +54,7 @@ Plain-English questions over the run ("Why is INV01533 held?", "What is pending 
 
 ## Close by email
 
-Close report by Amazon SES with Approve / Reject links for the sign-off queue. A link opens a confirm page; approving goes through the same guard. Vendor email drafts for paperwork holds, preview only. Nightly close at 06:00 IST on EventBridge Scheduler.
+Close report by Amazon SES with Approve / Reject links for the sign-off queue. A link opens a confirm page; approving goes through the same guard; each link works once (DynamoDB conditional write). Vendor email drafts for paperwork holds, preview only. Nightly close at 06:00 IST on EventBridge Scheduler.
 
 ## Numbers (from the evals)
 
@@ -101,13 +101,12 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 ## Not built yet
 
 - Live link login.
-- Email tokens single-use per Lambda instance only (no shared store yet); SES in sandbox.
+- SES in sandbox (sends only to verified addresses).
 - Prepaid returns with no refund are not checked.
 - Multi-page PDFs are held; no real payment rail; INR only.
 
 ## Next
 
-1. Email tokens in DynamoDB (one use across instances).
-2. Step Functions view of the close timeline.
-3. Prepaid-return refund check; the one missed inflated-fee fault.
-4. Login on the live link.
+1. Step Functions view of the close timeline.
+2. Prepaid-return refund check; the one missed inflated-fee fault.
+3. Login on the live link.

@@ -113,9 +113,31 @@ def used_log(store: Path) -> Path:
     return store / "email_tokens_used.jsonl"
 
 
-def claim_token(store: Path, token: str, now: float | None = None) -> dict:
-    """Verify and mark used, atomically within this process. A second use raises TokenError."""
+def _claim_shared(claim: dict, client=None) -> None:
+    """Mark the token used in DynamoDB with a conditional write, so a link works once across every instance.
+    Only when LEDGECLOSE_TOKEN_TABLE is set (the deployed service); a second use raises TokenError."""
+    table = os.environ.get("LEDGECLOSE_TOKEN_TABLE", "").strip()
+    if not table:
+        return
+    if client is None:
+        import boto3
+        client = boto3.client("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1"))
+    try:
+        client.put_item(TableName=table,
+                        Item={"PK": {"S": f"EMAILTOKEN#{claim['n']}"}, "SK": {"S": "USED"},
+                              "invoice_id": {"S": str(claim.get("i", ""))}, "action": {"S": str(claim.get("a", ""))},
+                              "used_at": {"S": time.strftime("%Y-%m-%dT%H:%M:%S%z")}},
+                        ConditionExpression="attribute_not_exists(PK)")
+    except Exception as e:  # ConditionalCheckFailedException: already used somewhere; any other error: refuse (fail closed)
+        code = getattr(e, "response", {}).get("Error", {}).get("Code", "") if hasattr(e, "response") else ""
+        raise TokenError("link already used" if code == "ConditionalCheckFailedException" else "could not record the link as used") from e
+
+
+def claim_token(store: Path, token: str, now: float | None = None, client=None) -> dict:
+    """Verify and mark used: in DynamoDB when deployed (one use across instances), and in the local log.
+    A second use raises TokenError."""
     claim = verify_token(store, token, now)
+    _claim_shared(claim, client)
     with _used_lock:
         p = used_log(store)
         if p.exists():

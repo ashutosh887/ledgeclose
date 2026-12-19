@@ -189,3 +189,40 @@ def test_events_nightly_close(client):
     assert client.post("/events", json={"action": "x"}).status_code == 400
     r = client.post("/events", json={"action": "nightly-close", "auth": n.event_auth("nightly-close")})
     assert r.status_code == 200 and r.json()["email"]["status"] == "offline"
+
+
+class _FakeDdb:
+    """Shared table seen by two instances: a conditional put fails the second time."""
+    def __init__(self):
+        self.keys = set()
+
+    def put_item(self, TableName, Item, ConditionExpression):
+        k = Item["PK"]["S"]
+        if k in self.keys:
+            e = Exception("conditional")
+            e.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+            raise e
+        self.keys.add(k)
+
+
+def test_token_single_use_across_instances(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEDGECLOSE_TOKEN_TABLE", "t")
+    monkeypatch.setenv("LEDGECLOSE_EMAIL_KEY", "k")
+    ddb = _FakeDdb()
+    t = notify.sign_token(tmp_path / "a", "INV1", "approve", "r")
+    assert notify.claim_token(tmp_path / "a", t, client=ddb)["i"] == "INV1"
+    # a second Lambda instance has its own empty disk but shares the table
+    with pytest.raises(notify.TokenError, match="already used"):
+        notify.claim_token(tmp_path / "b", t, client=ddb)
+
+
+def test_token_table_error_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEDGECLOSE_TOKEN_TABLE", "t")
+    monkeypatch.setenv("LEDGECLOSE_EMAIL_KEY", "k")
+
+    class Down:
+        def put_item(self, **kw):
+            raise RuntimeError("network")
+    t = notify.sign_token(tmp_path, "INV1", "approve", "r")
+    with pytest.raises(notify.TokenError, match="could not record"):
+        notify.claim_token(tmp_path, t, client=Down())

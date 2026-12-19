@@ -199,7 +199,7 @@ Hard set, 601 invoices: **374 of 374 payments pass all four checks**. Tampering 
 ## Close by email and the nightly close
 
 - `POST /api/email/close-report` (`ledgeclose/notify.py`) sends the close report through Amazon SES: wrong payments, paid / held / ask counts and amounts, intercompany balance, the top holds with reasons, the cash close, and Approve / Reject links for up to 10 sign-off items. Sent live to the verified controller address in 1.2 s.
-- Each link carries an HMAC token bound to invoice, action, run and a 72-hour expiry, used once. Opening a link only shows a confirm page (mail scanners open links), the POST acts. Approve works only on an invoice still in the sign-off queue and goes through the same sign-off path as the app, so the Cedar guards still decide; the email never pays.
+- Each link carries an HMAC token bound to invoice, action, run and a 72-hour expiry, used once: on the deployed service a conditional write to DynamoDB records each use, so a link works once across every Lambda instance; if the table cannot be reached the link is refused. Opening a link only shows a confirm page (mail scanners open links), the POST acts. Approve works only on an invoice still in the sign-off queue and goes through the same sign-off path as the app, so the Cedar guards still decide; the email never pays.
 - Vendor email drafts for paperwork and review holds are written by code with the exact numbers and the line "bank details are never changed by reply to an email"; holds for bank changes or injected instructions get no vendor email. Drafts go only to the controller as a preview.
 - EventBridge Scheduler runs the close every day at 06:00 IST (`infra/setup_schedule.py`, `--teardown`): it invokes the Lambda, which re-runs the close and emails the report. The event is signed, so a public POST to `/events` is refused.
 
@@ -293,7 +293,7 @@ Every resource is named with a prefix and tagged; scripts read both from the env
 - Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
 - Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.
 - Real payment rails: the executor only records the payment.
-- Email sign-off tokens are single-use per Lambda instance only (the used-token log is on local disk); a shared store (DynamoDB conditional write) is not wired yet. SES is in sandbox: it sends only to verified addresses.
+- SES is in sandbox: it sends only to verified addresses.
 - Real bank account or registry lookups: bank details are checked against the vendor master and the bank-change log only.
 - Multi-currency: INR only.
 - AgentCore Policy and Runtime are not used yet: the guard runs on Cedar plus Verified Permissions.

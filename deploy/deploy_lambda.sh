@@ -63,7 +63,7 @@ log "function=${FUNCTION_NAME} repo=${ECR_REPO} tag=${IMAGE_TAG}"
 render() {
   sed -e "s|\${ACCOUNT_ID}|${ACCOUNT_ID}|g" -e "s|\${ECR_REPO}|${ECR_REPO}|g" \
       -e "s|\${AVP_STORE_ID}|${AVP_STORE_ID}|g" -e "s|\${GUARDRAIL_ID}|${GUARDRAIL_ID}|g" \
-      -e "s|\${FUNCTION_NAME}|${FUNCTION_NAME}|g" "$1"
+      -e "s|\${FUNCTION_NAME}|${FUNCTION_NAME}|g" -e "s|\${MEMORY_TABLE}|${MEMORY_TABLE:-}|g" "$1"
 }
 
 # ------------------------------------------------------------------ ECR repo, build, push
@@ -116,7 +116,15 @@ if [ -n "${LEDGECLOSE_NOTIFY_EMAIL:-}" ]; then
   log "close by email: SES send on"
   render "$HERE/iam/ses-send-policy.json" > "$TMP/ses.json"
   aws iam put-role-policy --role-name "$ROLE" --policy-name "${RESOURCE_PREFIX}-ses-send" --policy-document "file://$TMP/ses.json"
+  # email links work once across all instances: used tokens go to the memory table with a conditional put
+  MEMORY_TABLE="${MEMORY_TABLE:-${RESOURCE_PREFIX}-memory}"
+  if aws dynamodb describe-table --table-name "$MEMORY_TABLE" >/dev/null 2>&1; then
+    render "$HERE/iam/token-table-policy.json" > "$TMP/tokens.json"
+    aws iam put-role-policy --role-name "$ROLE" --policy-name "${RESOURCE_PREFIX}-email-tokens" --policy-document "file://$TMP/tokens.json"
+    LEDGECLOSE_TOKEN_TABLE="$MEMORY_TABLE"
+  fi
 fi
+export LEDGECLOSE_TOKEN_TABLE="${LEDGECLOSE_TOKEN_TABLE:-}"
 ROLE_ARN="$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)"
 if [ "$NEW_ROLE" = 1 ]; then log "waiting 15 s for the new role to propagate"; sleep 15; fi
 
@@ -135,7 +143,7 @@ for key, var in (("LEDGECLOSE_AVP_STORE", "AVP_STORE_ID"), ("LEDGECLOSE_AVP_NAME
                  ("LEDGECLOSE_AWS_RESOURCES", "AWS_RESOURCES_JSON"),
                  # close by email: recipient, link signing key, public link, send after each run
                  ("LEDGECLOSE_NOTIFY_EMAIL", "LEDGECLOSE_NOTIFY_EMAIL"), ("LEDGECLOSE_EMAIL_KEY", "LEDGECLOSE_EMAIL_KEY"),
-                 ("LEDGECLOSE_PUBLIC_URL", "LEDGECLOSE_PUBLIC_URL"), ("LEDGECLOSE_EMAIL_ON_RUN", "LEDGECLOSE_EMAIL_ON_RUN")):
+                 ("LEDGECLOSE_PUBLIC_URL", "LEDGECLOSE_PUBLIC_URL"), ("LEDGECLOSE_EMAIL_ON_RUN", "LEDGECLOSE_EMAIL_ON_RUN"), ("LEDGECLOSE_TOKEN_TABLE", "LEDGECLOSE_TOKEN_TABLE")):
     if os.environ.get(var):
         env[key] = os.environ[var]
 open(sys.argv[1], "w").write(json.dumps({"Variables": env}))
