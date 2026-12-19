@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import aws_guards, guard, intercompany, risk, skills
+from . import aws_guards, guard, intercompany, metrics, risk, skills, xray
 from . import patterns as fraud_patterns
 from .close import close_books
 from .memory import Memory
@@ -255,6 +255,9 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     cl = close_books(c, decisions, exceptions, ic, meta, out)
     meta["close"] = {k: cl[k] for k in ("companies", "companies_closed", "companies_pending_signoff", "trial_balance_ok",
                                         "accruals_total", "exception_list_sha256") if k in cl}
+    # post-deploy loop: CloudWatch metrics (alarm on any unguarded payment) and X-Ray export; no-ops offline
+    meta["published"] = {"metrics": metrics.publish_run(meta, run_id, Path(data).name),
+                         "xray": (xray.export_trace(traces / f"{run_id}.jsonl", Path(data).name) or {}).get("sent")}
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
     return meta
 

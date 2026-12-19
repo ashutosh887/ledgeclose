@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import guard, pipeline
+from . import guard, metrics, pipeline
 
 try:
     from . import llm
@@ -204,7 +204,9 @@ def _eval(data: Path) -> dict | None:
         import sys
         sys.path.insert(0, str(REPO / "eval"))
         from run_eval import score  # noqa: E402
-        return score(data, run_dir())
+        res = score(data, run_dir())
+        metrics.publish_eval(res, (meta() or {}).get("run_id", "?"), label(data))
+        return res
     except Exception as e:  # scoring must not take the page down
         return {"error": str(e)}
 
