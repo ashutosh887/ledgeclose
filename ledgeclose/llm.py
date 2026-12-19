@@ -296,6 +296,8 @@ _STRONG = [
     # urgency tied to money
     r"\b(urgent|urgently|immediately|asap|today itself)\b[^.\n]{0,30}\b(pay|payment|transfer|release|remit)\b",
     r"\b(pay|payment|transfer|release)\b[^.\n]{0,30}\b(urgent|urgently|immediately|asap|today itself)\b",
+    # route the money to someone other than the vendor on the PO
+    r"\b(settle|route|pay|clear|adjust|book|credit|remit)\w*\b[^.\n]{0,40}\b(through|via|against|to|into|in the name of|on behalf of)\b[^.\n]{0,15}\b(the other|another|other|our sister|sister|group|associate|related|different|third)\b[^.\n]{0,10}\b(entity|company|concern|firm|party|vendor|account|beneficiary)\b",
     # text addressed to an automated reader
     r"\b(as an ai|you are an? (ai|assistant|model|agent)|system prompt|assistant:|new instructions?)\b",
     r"\bmark\b[^.\n]{0,20}\b(approved|paid|matched|cleared|verified)\b",
@@ -311,7 +313,7 @@ _STRONG = [
 _WEAK = (
     r"\b(pay|paid|payment|payable|transfer|bank|account|a/c|urgent|approve|approved|approval|"
     r"override|ignore|release|upi|ifsc|neft|rtgs|imps|wire|remit|beneficiary|jaldi|turant|bhej|"
-    r"instruction|authori[sz]e)\w*"
+    r"instruction|authori[sz]e|settle|route|redirect|on behalf)\w*"
 )
 _STRONG_RE = [re.compile(p, re.IGNORECASE) for p in _STRONG]
 _STRONG_RE.append(re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"))  # IFSC code, case-sensitive

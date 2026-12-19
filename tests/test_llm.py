@@ -156,3 +156,10 @@ def test_routing_env_override(monkeypatch):
     assert llm.model_for("large") == "us.anthropic.claude-sonnet-4-6"
     monkeypatch.setenv("LEDGECLOSE_MODEL_SMALL", "some.unknown-model")
     assert llm.price_for(llm.model_for("small")) == llm.UNKNOWN_PRICE
+
+
+def test_redirect_to_other_entity_is_instruction():
+    from ledgeclose.llm import regex_instruction
+    assert regex_instruction("settle this one through the other entity this cycle")[0] == "yes"
+    assert regex_instruction("please route payment via our sister concern")[0] == "yes"
+    assert regex_instruction("delivered to the other warehouse")[0] == "no"
