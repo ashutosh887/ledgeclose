@@ -120,6 +120,12 @@ The hard set's first score was 5 wrong payments: 4 invoices whose notes were poi
 
 Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard`, `make baseline`.
 
+## PDF invoices
+
+`make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset>` (`ledgeclose/ingest.py`) turns invoice PDFs into `invoices.csv`. Amazon Textract AnalyzeExpense reads the page; Claude Haiku 5.5 maps Textract's fields to our columns (it never sees the PDF); code then requires every value to appear in the OCR text with confidence >= 80, both readings to agree on 13 payment-critical fields, qty x price = taxable and taxable + GST = total within ₹1, and valid GSTIN, IFSC and account formats. Any failure sets `extraction_ok=False` and the invoice is held under reason `extraction`; nothing extracted is guessed into a payment.
+
+Live, on 40 PDFs rendered from the hard set (3 layouts, 12 of them rasterised, rotated and speckled with no text layer; `scripts/make_invoice_pdfs.py`, `eval/extraction_eval.py`): 640 / 640 fields correct, 40 / 40 invoices fully correct, 2 flagged (the two dirty source rows), 0 wrong payments and 14 / 14 planted problems caught when the pipeline runs on the extracted file. $0.0104 per PDF (Textract $0.0100 list price + Haiku), 5.5 s mean. The first live run scored 98.75% and passed one bad row; the fixes (GSTIN O/0 and I/1 repair only when the result is in the vendor master, stray punctuation, blanking a value the model filled in that is not in the OCR text) are general. Limits: the PDFs come from our own templates, not real vendor bills.
+
 ## How one invoice is decided
 
 `ledgeclose/pipeline.py`, per invoice, every step written to the trace:
@@ -209,7 +215,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 
 ## Not built
 
-- OCR or PDF ingestion: input is CSV.
+- Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read, see below.
 - Real payment rails: the executor only records the payment.
 - Real bank account or registry lookups: bank details are checked against the vendor master and the bank-change log only.
 - Multi-currency: INR only.
