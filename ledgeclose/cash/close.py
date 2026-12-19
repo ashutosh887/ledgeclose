@@ -13,6 +13,7 @@ import importlib
 import json
 import time
 import traceback
+from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -45,6 +46,18 @@ def load_bank(pack: Path) -> pd.DataFrame:
     return df
 
 
+def _run_leg(name: str, pack: Path, snapshot: date, bank: pd.DataFrame):
+    tl = time.perf_counter()
+    try:
+        mod = importlib.import_module(f"ledgeclose.cash.{name}")
+        res: LegResult = mod.reconcile(pack, snapshot, bank).check()
+        return name, res, {"ok": True, "orders": len(res.orders), "seconds": round(time.perf_counter() - tl, 2), "notes": res.notes}
+    except ModuleNotFoundError as e:
+        return name, None, {"ok": False, "error": f"not built: {e}"}
+    except Exception as e:  # a broken leg must not hide the others
+        return name, None, {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+
+
 def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, legs: tuple[str, ...] = LEGS) -> dict:
     t0 = time.perf_counter()
     pack, out = find_pack(pack), Path(out)
@@ -53,19 +66,16 @@ def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, le
     bank = load_bank(pack)
     bank_s = time.perf_counter() - tb
     orders, hops, sources, legs_meta = [], [], [], {}
-    for name in legs:
-        tl = time.perf_counter()
-        try:
-            mod = importlib.import_module(f"ledgeclose.cash.{name}")
-            res: LegResult = mod.reconcile(pack, snapshot, bank).check()
+
+    # legs are independent: run each in its own process (the heavy pandas work holds the GIL, so threads do not help)
+    with ProcessPoolExecutor(max_workers=len(legs)) as ex:
+        results = list(ex.map(_run_leg, legs, [pack] * len(legs), [snapshot] * len(legs), [bank] * len(legs)))
+    for name, res, meta in results:
+        legs_meta[name] = meta
+        if res is not None:
             orders.append(res.orders[ORDER_COLUMNS])
             hops.append(res.hops[HOP_COLUMNS])
             sources += [{**s, "leg": name} for s in res.sources]
-            legs_meta[name] = {"ok": True, "orders": len(res.orders), "seconds": round(time.perf_counter() - tl, 2), "notes": res.notes}
-        except ModuleNotFoundError as e:
-            legs_meta[name] = {"ok": False, "error": f"not built: {e}"}
-        except Exception as e:  # a broken leg must not hide the others
-            legs_meta[name] = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
     od = pd.concat(orders, ignore_index=True) if orders else pd.DataFrame(columns=ORDER_COLUMNS)
     hd = pd.concat(hops, ignore_index=True) if hops else pd.DataFrame(columns=HOP_COLUMNS)
     od.to_csv(out / "orders.csv", index=False)
