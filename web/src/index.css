@@ -213,3 +213,14 @@
   }
   button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 }
+
+/* Charts: cards lift a little on hover; a screen fades in when it opens. Both off under reduced motion. */
+@layer utilities {
+  .viz-lift { transition: transform 180ms cubic-bezier(.2,.7,.2,1), box-shadow 180ms ease; }
+  .viz-lift:hover { transform: translateY(-2px); box-shadow: 0 6px 18px -10px color-mix(in oklab, var(--foreground) 35%, transparent); }
+  .screen-in { animation: lc-enter 260ms cubic-bezier(.2,.7,.2,1) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz-lift, .viz-lift:hover { transition: none; transform: none; }
+  .screen-in { animation: none; }
+}

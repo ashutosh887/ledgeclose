@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dot, Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StackBar, ScreenSkeleton } from "@/components/bits"
 import { CashError, CashNotRun, OrderSheet } from "@/components/cash"
+import { Ring } from "@/components/viz/Ring"
+import { DailyOpen } from "@/components/viz/DailyOpen"
 
 const PAGE = 25
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"]
@@ -153,6 +155,23 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
         <Figure label="Pending" value={fmtInt(c.pending)} sub={`${fmtINRShort(c.amount.pending)} not yet in bank`} tone="open" onClick={() => setF(() => setStatus("pending"))} />
         <Figure label="Wrong" value={fmtInt(c.wrong)} sub={`${fmtINRShort(c.amount.wrong)} received differs`} tone="blocked" onClick={() => setF(() => setStatus("wrong"))} />
       </FigureStrip>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
+        <div className="grid gap-3 sm:grid-cols-2 xl:col-span-4 xl:grid-cols-1">
+          <Ring label="Orders closed" value={c.closed} total={c.orders} color="var(--pay)" sub={`${fmtInt(c.closed)} of ${fmtInt(c.orders)} orders`} />
+          <Ring
+            label="Order value closed" value={c.amount.closed} total={c.amount.closed + c.amount.pending + c.amount.wrong} color="var(--chart-3)" delay={100}
+            sub={`${fmtINRShort(c.amount.closed)} of ${fmtINRShort(c.amount.closed + c.amount.pending + c.amount.wrong)}`}
+          />
+        </div>
+        <Panel
+          className="viz-lift xl:col-span-8"
+          title="Orders not closed, by order day"
+          aside={(["pending", "wrong"] as const).map((k) => <span key={k} className="flex items-center gap-1"><Dot color={CASH_STATUS_VAR[k]} />{k[0].toUpperCase() + k.slice(1)}</span>)}
+        >
+          <DailyOpen days={c.by_day} height={200} />
+        </Panel>
+      </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as string)} className="gap-4">
         <div className="-mx-4 min-w-0 overflow-x-auto px-4 sm:mx-0 sm:px-0">

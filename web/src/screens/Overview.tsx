@@ -9,6 +9,7 @@ import type { Go } from "@/lib/nav"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { Dot, Figure, FigureStrip, PageHeader, Panel, Segmented, StatusPill, ToneMark, TONE_VAR, ScreenSkeleton } from "@/components/bits"
 import { IndiaTileMap } from "@/components/IndiaTileMap"
+import { StepBars } from "@/components/viz/StepBars"
 
 function TipBox({ title, rows }: { title: ReactNode; rows: [ReactNode, ReactNode, string?][] }) {
   return (
@@ -262,6 +263,10 @@ export default function Overview({ go }: { go: Go }) {
               </BarChart>
             </ChartContainer>
           </div>
+        </Panel>
+
+        <Panel className="xl:col-span-12" title="What each step did" aside={<span>From the step-level trace of this run</span>}>
+          <StepBars />
         </Panel>
       </div>
     </div>

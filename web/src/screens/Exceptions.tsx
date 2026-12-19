@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button"
 import { Empty, PageHeader, Panel, ReasonBadge, rowClass, rowKeys, SeverityBadge, ScreenSkeleton } from "@/components/bits"
 import { TraceSheet } from "@/components/TraceSheet"
+import { ReasonTreemap } from "@/components/viz/ReasonTreemap"
 
 const ALL = "__all"
 type SortKey = "invoice_id" | "amount" | "severity"
@@ -54,6 +55,17 @@ export default function ExceptionsScreen({ params = {} }: { params?: Record<stri
   const filtered = code !== ALL || company !== ALL || sev !== ALL || q
   const codeItems = [{ value: ALL, label: "All reasons" }, ...ex.codes.map((c) => ({ value: c, label: codeInfo(c).label }))]
   const coItems = [{ value: ALL, label: "All companies" }, ...ex.companies.map((c) => ({ value: c, label: c }))]
+  // Held amount per reason code, from the same holds as the table; an invoice with two reasons counts under both.
+  const byReason = new Map<string, { code: string; count: number; amount: number }>()
+  for (const h of ex.holds) {
+    const amt = parseAmount(h.amount) ?? 0
+    for (const c of splitCodes(h.codes)) {
+      const r = byReason.get(c) ?? { code: c, count: 0, amount: 0 }
+      r.count += 1
+      r.amount += amt
+      byReason.set(c, r)
+    }
+  }
 
   const SortHead = ({ k, children, right }: { k: SortKey; children: string; right?: boolean }) => (
     <TableHead className={right ? "text-right" : undefined}>
@@ -86,6 +98,16 @@ export default function ExceptionsScreen({ params = {} }: { params?: Record<stri
           Blocker: paying would send money to the wrong party or twice. Review: right party, wrong amount or tax. Paperwork: a document is missing.
         </p>
       </div>
+
+      {byReason.size > 0 && (
+        <Panel
+          title="Held money by reason"
+          aside={<><span>Area is the amount held; click a reason to filter</span>{code !== ALL && <button className="underline underline-offset-2 hover:text-foreground" onClick={() => setCode(ALL)}>Show all</button>}</>}
+        >
+          <ReasonTreemap reasons={[...byReason.values()]} height={240} selected={code !== ALL ? code : undefined} onPick={(c) => setCode(code === c ? ALL : c)} />
+          <p className="mt-3 text-[11.5px] text-muted-foreground">An invoice held for two reasons counts under both, so the areas add up to more than the money held.</p>
+        </Panel>
+      )}
 
       <Panel
         bodyClassName="p-0"

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, ToneMark, ScreenSkeleton } from "@/components/bits"
 import { CashError, CashNotRun, OrderSheet } from "@/components/cash"
+import { Shortfall } from "@/components/viz/Shortfall"
 
 const PAGE = 50
 const TAB_TONE = { matched: "done", pending: "open", wrong: "blocked" } as const
@@ -56,6 +57,12 @@ export default function Recon({ go, params }: { go: Go; params: Record<string, s
           </div>
         }
       />
+
+      {pickable.length > 0 && (
+        <Panel title="Expected minus received, by source" aside={<span>Click a source to reconcile it</span>}>
+          <Shortfall sources={pickable} selected={source} onPick={pick} />
+        </Panel>
+      )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <Panel className="hidden self-start lg:block" title="Source" bodyClassName="p-1">

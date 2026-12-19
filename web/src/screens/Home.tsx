@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CountUp, ScreenSkeleton, StatusPill, type Tone } from "@/components/bits"
+import { CashSplit, DecisionSplit, HeadlineRings } from "@/components/viz/Headline"
 
 function Kpi({ label, value, sub, tone, onClick }: { label: string; value: ReactNode; sub: ReactNode; tone?: "good" | "bad" | "attention"; onClick?: () => void }) {
   const color = tone === "good" ? "var(--pay)" : tone === "bad" ? "var(--deny)" : tone === "attention" ? "var(--hold)" : undefined
@@ -54,7 +55,7 @@ function Stage({
   n, title, steps, tone, status, facts, cta, onOpen,
 }: { n: number; title: string; steps: Step[]; tone: Tone; status: string; facts: [string, ReactNode][]; cta: string; onOpen: () => void }) {
   return (
-    <Card className="min-w-0">
+    <Card className="viz-lift min-w-0">
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
           <CardTitle className="flex items-baseline gap-2 text-[18px] font-semibold">
@@ -123,6 +124,22 @@ export default function Home({ go }: { go: Go }) {
           sub={`${fmtInt(s.ic_eliminations)} eliminations, debits equal credits`} onClick={goTo("intercompany")} />
         <Kpi label="Waiting for the controller" value={fmtInt(waiting)} tone={waiting ? "attention" : "good"}
           sub={`${fmtInt(s.held)} held, ${fmtInt(s.asked)} sign-off, ${fmtInt(s.ic_exceptions)} intercompany${cash ? `, ${fmtInt(cash.wrong)} orders` : ""}`} onClick={goTo("checklist")} />
+      </section>
+
+      <section aria-label="Close rates" className="enter-3 grid gap-4">
+        <HeadlineRings s={s} cash={cash} onOpen={(to) => go(to)} />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="viz-lift gap-3 py-4">
+            <CardHeader className="px-4 sm:px-5"><CardTitle className="text-[15px] font-semibold">Invoice decisions</CardTitle></CardHeader>
+            <CardContent className="px-4 sm:px-5"><DecisionSplit s={s} /></CardContent>
+          </Card>
+          {cash && (
+            <Card className="viz-lift gap-3 py-4">
+              <CardHeader className="px-4 sm:px-5"><CardTitle className="text-[15px] font-semibold">Customer orders</CardTitle></CardHeader>
+              <CardContent className="px-4 sm:px-5"><CashSplit cash={cash} /></CardContent>
+            </Card>
+          )}
+        </div>
       </section>
 
       <section aria-label="How the close ran" className="enter-3 grid gap-4">

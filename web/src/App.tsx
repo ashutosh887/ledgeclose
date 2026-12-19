@@ -194,10 +194,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
 
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-6">
-          <SidebarTrigger className="-ml-1" />
-          <a href="#/" aria-label="LedgeClose: open the landing page" className="grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Mark className="size-6" />
-          </a>
+          <SidebarTrigger className="-ml-1" aria-label="Show or hide the menu" />
           <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" />
           <Breadcrumb className="min-w-0">
             <BreadcrumbList className="flex-nowrap">
@@ -243,6 +240,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             </div>
           )}
           <ErrorBoundary key={screen}>
+          <div key={screen} className="screen-in">
           <Suspense fallback={<div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-80" /></div>}>
             {screen === "home" && <HomeScreen go={go} />}
             {screen === "overview" && <Overview go={go} />}
@@ -259,6 +257,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             {screen === "flow" && <FlowScreen go={go} />}
             {screen === "help" && <HelpScreen go={go} />}
           </Suspense>
+          </div>
           </ErrorBoundary>
         </div>
       </SidebarInset>

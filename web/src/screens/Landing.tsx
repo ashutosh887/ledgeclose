@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Mark } from "@/components/Mark"
 import { CountUp } from "@/components/bits"
+import { CashSplit, DecisionSplit, HeadlineRings } from "@/components/viz/Headline"
 
 /** Measured results (README "Results"; eval/results.md; eval/cash_faults.py). Not computed on this page. */
 const PROOF: { value: string; label: string; sub: string; color?: string }[] = [
@@ -263,6 +264,24 @@ export default function Landing() {
             ))}
           </dl>
         </section>
+
+        {numbers && (
+          <Section id="results" title="The latest close, in charts" lead={<>Read live from this server's last run on <span className="id text-foreground">{s.data}</span>. Open the close to see every invoice and order behind them.</>}>
+            <div className="grid gap-4">
+              <HeadlineRings s={s} cash={cash} />
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="viz-lift rounded-md border bg-card p-5">
+                  <h3 className="mb-3 text-[15px] font-semibold">Vendor invoices, by decision</h3>
+                  <DecisionSplit s={s} />
+                </div>
+                <div className="viz-lift rounded-md border bg-card p-5">
+                  <h3 className="mb-3 text-[15px] font-semibold">Customer orders, by status</h3>
+                  <CashSplit cash={cash} />
+                </div>
+              </div>
+            </div>
+          </Section>
+        )}
 
         <Section id="different" title="What we did differently" lead="In LedgeClose the model reads documents and writes explanations. Code and a Cedar policy decide what gets paid. Anyone can re-check a payment with the receipt, the policy file and the public key, without trusting the model or our code.">
           <div className="grid gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-12">
