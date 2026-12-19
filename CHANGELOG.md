@@ -3,6 +3,10 @@
 Notable changes, newest first. Times are IST on 2026-12-19.
 
 ## [Unreleased]
+- CI: GitHub Actions runs the unit tests and the stand-in eval offline on every push, and the eval job fails on any wrong payment. `.gitlab-ci.yml` has the same jobs, switched on by `LEDGECLOSE_CI=1`.
+- `make run` stops with a clear error when the folder or invoices.csv is missing or empty, and warns on missing required columns or core files (those invoices are held).
+- Animated charts on the home, close detail, exceptions, cash, reconciliation and landing screens. The command palette no longer crashes, and an error boundary keeps one failed screen from blanking the app.
+- Re-measured after the scorer change: the Iteration 0 floor now scores 575 wrong payments on the stand-in set (259 planted problems plus 316 large invoices paid without a signature). Stress tests 53 / 53, 356 unit tests.
 - Guard mutation testing adds a single-fault probe per Cedar rule and scores the India set: 20 of 20 mutants killed (18 by labelled cases, 2 only by probes), 20 s.
 - The scorer counts a payment that needed a controller's signature (above the auto-pay tier, or a GSTR-2B gap) as wrong when no signature is recorded.
 - India checks, each active only when its optional input exists. GSTR-2B gate: an invoice missing from 2B, with tax off by over ₹1 or with itc_avl N goes to sign-off with itc_at_risk (Cedar forbid itc_unconfirmed); a cancelled supplier GSTIN holds. MSME clock: due date = acceptance + min(credit_days, 45), sign-off queue ranked by days left, msme_exposure (unpaid past-due dues, section 16 interest in paise) in run_meta. `make india`: 298 invoices, 43 / 43 planted caught, 0 wrong payments, 0 false alarms.

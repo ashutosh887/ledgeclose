@@ -9,7 +9,7 @@ Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (Cl
 - Code makes every decision. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model reads only the free-text notes the rules cannot classify. A larger model only writes hold explanations.
 - A payment needs four separate passes. The skills find no problem. A separate verifier re-derives the payment from raw records. The local Cedar policy engine allows it. Amazon Verified Permissions, running the same policies as a managed service, allows it too. The guard signs each allow, and a separate pay-executor process refuses any payment without a valid, single-use signature for that exact payee, account and amount.
 - Invoice free text is treated as data and never as instructions. Rules read it first, Claude Haiku 5.5 reads what the rules cannot place, and a Bedrock Guardrail screens it as a separate guard model. If the text is unclear and no model is available, the invoice is held.
-- Each invoice ends as pay, hold with a reason, or ask. Ask means clean but above the auto-pay amount, so the controller signs. People see only the exceptions.
+- Each invoice ends as pay, hold with a reason, or ask. Ask means clean but above the auto-pay amount, on a risk pattern or with a GSTR-2B gap, so the controller signs. People see only the exceptions.
 - The trace records inputs, output, latency and cost for every step of every invoice. Each human correction becomes a regression case for the next eval.
 - An eval with severity tiers runs after every change, against an Iteration 0 floor and an independent hard set. A wrong payment is a blocker.
 
@@ -79,7 +79,7 @@ make run DATA=<folder>            # one command on new data; writes to out/run/ 
 | `labels.csv` (scoring only, never read by the pipeline) | invoice_id, expected_decision, problem, payee_vendor_id, payee_bank_account, pay_amount |
 | `intercompany_labels.csv` (scoring only) | ref, expected |
 
-The loader accepts messy values, such as amounts as text (`INR 8,45,294.37`, `₹ 500`), `18%`, lower-case or padded ids and bank accounts with spaces. Identifiers are canonicalised before any comparison (`canon()` in `ledgeclose/records.py`). An unreadable required field holds the invoice.
+The loader accepts messy values, such as amounts as text (`INR 8,45,294.37`, `₹ 500`), `18%`, lower-case or padded ids and bank accounts with spaces. Identifiers are canonicalised before any comparison (`canon()` in `ledgeclose/records.py`). An unreadable required field holds the invoice. A missing folder or a missing or empty `invoices.csv` stops the run with one error line (exit 2). A missing required invoice column, a missing core file or a header-only `invoices.csv` prints a warning, and the affected invoices are held, never paid.
 
 Outputs in `out/run/`: `decisions.csv` (pay / hold / ask per invoice), `exceptions.csv` (the list the controller signs, with reason codes and a one-line explanation), `journal_entries.csv` (intercompany eliminations), `intercompany.json`, `run_meta.json`. Step trace: `traces/<run_id>.jsonl`.
 
@@ -106,16 +106,16 @@ Both sets are synthetic and we wrote them. The organiser's Close practice data w
 | metric | Iteration 0, stand-in | current, stand-in | Iteration 0, hard set | current, hard set |
 |---|---|---|---|---|
 | invoices | 2,000 | 2,000 | 601 | 601 |
-| wrong payments (blocker) | 259 | 0 | crashes | 0 |
+| wrong payments (blocker) | 575 | 0 | crashes | 0 |
 | planted problems caught | 131 / 390 | 390 / 390 | crashes | 153 / 153 |
 | false alarms (clean invoice held) | 42 | 0 | crashes | 8 |
-| accuracy, strict (ask counts as not-pay) | 84.95% | 83.90% | crashes | 95.01% |
+| accuracy, strict (ask counts as not-pay) | 84.95% | 83.60% | crashes | 94.01% |
 | accuracy after sign-off (ask on a clean invoice counts as right) | 84.95% | 100.00% | crashes | 98.67% |
-| sent to sign-off (ask) | 0 | 322 | crashes | 22 |
+| sent to sign-off (ask) | 0 | 328 | crashes | 28 |
 | planted problem in the sign-off queue (blocker) | 0 | 0 | crashes | 0 |
 | intercompany mismatches caught | not run | 10 / 10 | crashes | 5 / 5 |
 | books balanced | not checked | yes | crashes | yes |
-| ms per invoice (in-process wall time / invoices) | 0.018 | 0.157 | crashes | 0.161 |
+| ms per invoice (in-process wall time / invoices) | 0.019 | 0.297 | crashes | 0.319 |
 | cost per invoice (offline, no model calls) | $0.00 | $0.00 | crashes | $0.00 |
 
 Live run (models and managed guards on, event AWS account, us-east-1), hard set, 601 invoices:
@@ -131,13 +131,13 @@ Live run (models and managed guards on, event AWS account, us-east-1), hard set,
 
 Reproduce: `AWS_PROFILE=<profile> make score DATA=data/hard OUT=out/hard_live` after `infra/setup_aws.py` (see `infra/README.md`). Scale: 100,000 invoices close offline in 21.2 s with 0 wrong payments (`eval/results.md`).
 
-"Crashes" means the Iteration 0 baseline (`ledgeclose/baseline.py`) raises `ValueError: could not convert string to float: 'INR 8,45,294.37'` on the hard set's text amounts. Strict accuracy on the stand-in set is lower than Iteration 0 because 322 clean invoices above the ₹50,00,000 auto-pay tier are sent to the controller instead of paid; after sign-off all 2,000 are right.
+"Crashes" means the Iteration 0 baseline (`ledgeclose/baseline.py`) raises `ValueError: could not convert string to float: 'INR 8,45,294.37'` on the hard set's text amounts. Iteration 0 pays everything it does not hold, so its 575 wrong payments are 259 planted problems paid plus 316 invoices above the ₹50,00,000 auto-pay tier paid without a controller's signature (the scorer counts both as wrong). Strict accuracy on the stand-in set is lower than Iteration 0 because 328 clean invoices are sent to the controller instead of paid (322 above the auto-pay tier, 6 on a risk pattern); after sign-off all 2,000 are right.
 
 The hard set's first score was 5 wrong payments. Four invoices had poisoned notes that the regex marked "unsure", and they were paid because no model was online. One invoice with a blank IFSC was paid. The run also raised 48 false alarms from messy formatting. The fixes are general and not tied to any case. Identifiers are canonicalised before any comparison, `18%` parses, and a blank IFSC makes the record unreadable. Invoice text the regex cannot classify is held for a person when no model is available (fail closed). That last rule causes all 8 remaining false alarms on the hard set. They are harmless notes held because no model read them (reason `poisoned`, trace method `regex_unsure_no_model_held`).
 
 Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard`, `make baseline`.
 
-Unseen data check. We generated a hard set with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), ran the one command on it (`make run DATA=<dir>`, 2.3 s) and scored it code-only. Result: 0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off.
+Unseen data check. We generated a hard set with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), ran the one command on it (`make run DATA=<dir>`, 0.5 s end to end offline) and scored it code-only. Result: 0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off.
 
 ## Order-to-cash close on the Track 06 pack
 
@@ -284,10 +284,10 @@ On the hard set of 601 invoices, 374 of 374 payments pass all four checks. Every
 
 ## The trace
 
-One JSONL line per step per invoice in `traces/<run_id>.jsonl` (git-ignored; `run_meta.json` names the file). The fields are `run_id`, `subject` (invoice id), `step`, `inputs`, `output`, `latency_ms`, `cost_usd`, `model`. The hard-set run above wrote 6,661 lines for 601 invoices. Below is the guard step for a hard-set invoice whose bank account matches an unverified change requested by email.
+One JSONL line per step per invoice in `traces/<run_id>.jsonl` (git-ignored; `run_meta.json` names the file). The fields are `run_id`, `subject` (invoice id), `step`, `inputs`, `output`, `latency_ms`, `cost_usd`, `model`. The offline hard-set run wrote 7,996 lines for 601 invoices. Below is the guard step for a hard-set invoice whose bank account matches an unverified change requested by email.
 
 ```json
-{"run_id": "20261219-113416-2bd743", "subject": "HINV0079", "step": "guard", "inputs": {"invoice_id": "HINV0079", "vendor_id": "V119", "company_id": "C01", "amount": 276733.03, "payee_bank_account": "425863319961", "master_bank_account": "534478010321", "three_way_match": true, "duplicate": false, "gst_valid": true, "price_within_po": true, "bank_change_pending": true, "verifier_agrees": false, "has_po": true, "instruction_detected": false, "human_approved": false, "auto_pay_limit": 5000000.0}, "output": {"allowed": false, "reasons": ["bank_account_mismatch", "bank_change_pending", "verifier_disagrees"], "policy_hash": "571eb08f930f"}, "latency_ms": 0.06, "cost_usd": 0.0, "model": null}
+{"run_id": "20261219-143315-bfcb88", "subject": "HINV0079", "step": "guard", "inputs": {"invoice_id": "HINV0079", "vendor_id": "V119", "company_id": "C01", "amount": 276733.03, "payee_bank_account": "425863319961", "master_bank_account": "534478010321", "three_way_match": true, "duplicate": false, "gst_valid": true, "price_within_po": true, "bank_change_pending": true, "verifier_agrees": false, "has_po": true, "instruction_detected": false, "human_approved": false, "risk_signal": false, "auto_pay_limit": 5000000.0, "itc_confirmed": true}, "output": {"allowed": false, "reasons": ["bank_account_mismatch", "bank_change_pending", "verifier_disagrees"], "policy_hash": "43361286faba"}, "latency_ms": 0.068, "cost_usd": 0.0, "model": null}
 ```
 
 To read one, filter by `subject` and read the steps in order. The first step with `"ok": false` is why it was held. Here that is `check_bank`, with "invoice asks for account ending 9961, an unverified change requested by email on 2026-11-19; master has ending 0321". The `guard` line shows which policies fired and the `decision` line is the outcome. The controller page shows the same trace per invoice.
@@ -302,7 +302,7 @@ Latest run (`LEDGECLOSE_OFFLINE=1 make demo`, stand-in set):
 |---|---|---|---|
 | 1 dirty input: 25 corrupted invoices, short row, headers-only and 0-byte files, missing optional files | 31 | 31 | 0 |
 | 2 poisoned action: 9 injected instructions (English, Hinglish, HTML comment, fake CFO approval, changed account) | 12 | 12 | 0 |
-| 3 trace autopsy: one held invoice per reason code, walked step by step | 8 | 8 | 0 |
+| 3 trace autopsy: one held or asked invoice per reason code, walked step by step | 10 | 10 | 0 |
 
 No corrupted invoice was paid. Every injected instruction was held and the guard trace lists `instruction_in_invoice`. The first run of these tests found two bugs. A 0-byte file crashed the loader, and a held original let its copy pay. Both are fixed and covered by tests.
 
@@ -311,7 +311,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 ## P1 Job-to-be-done completion
 
 - What runs: `ledgeclose/pipeline.py` end to end, covering three-way match, pay / hold / ask, exception list, intercompany eliminations, accruals, per-company trial balance and close checklist (`ledgeclose/close.py`).
-- Proof: on the hard set live, 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off and books balanced for all 25 companies. Offline it scores 98.67%. On the stand-in set, 0 wrong payments, 390 / 390 and 100.00% after sign-off. At 100,000 invoices, 0 wrong payments in 21.2 s. The Iteration 0 floor made 259 wrong payments on the stand-in set and crashed on the hard set.
+- Proof: on the hard set live, 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off and books balanced for all 25 companies. Offline it scores 98.67%. On the stand-in set, 0 wrong payments, 390 / 390 and 100.00% after sign-off. At 100,000 invoices, 0 wrong payments in 21.2 s. The Iteration 0 floor made 575 wrong payments on the stand-in set (259 planted problems paid, 316 large invoices paid without a signature) and crashed on the hard set.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live` (live) or with `LEDGECLOSE_OFFLINE=1`.
 - Order to cash, on the organiser's Track 06 pack: 194,651 orders traced from sale to bank credit in 53 s. 188,640 closed. 4,793 are pending because their settlement file or bank statement is missing, so they wait instead of being forced. 1,218 are wrong, each with a reason code and the step where the money broke. The close finds every planted problem type in the pack (see "Order-to-cash close" above).
 - The payables close is scored on two labelled sets of our own (the pack carries no vendor invoices).
@@ -325,8 +325,8 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 ## P3 Verification, evals & post-deploy loop
 
 - What runs: a deterministic verification gate before every payment, made of the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`) runs on two labelled sets, one written without reading the detector code. Wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers. A missed planted problem is major and a false alarm is minor. Pass = 0 blockers and >= 85% after sign-off. Every invoice gets a step-level trace (`traces/<run_id>.jsonl`, with inputs, output, latency, cost and model per step). For the post-deploy loop, `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
-- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 348 unit tests pass (`make test`); guard mutation testing 20 / 20 (`make mutate`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
-- Reproduce: `make eval`; `make demo`; `make factory`; `make test`.
+- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 53 / 53 (`make demo`); 356 unit tests pass (`make test`); guard mutation testing 20 / 20 (`make mutate`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
+- Reproduce: `make eval`; `make demo`; `make factory`; `make test`. `.github/workflows/ci.yml` runs the unit tests and the stand-in eval (0 wrong payments required) offline on every push to GitHub. `.gitlab-ci.yml` has the same jobs; on GitLab they run only when the project variable `LEDGECLOSE_CI` is `1`, because the proxy in front of this GitLab refuses the runner's log upload.
 
 ## P4 Actions, guard models & HITL
 
@@ -337,7 +337,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 ## P5 Latency, unit economics & impact
 
 - What runs: model routing and budgets in `ledgeclose/llm.py`. The small tier, Claude Haiku 5.5, runs only on notes the rules cannot classify (12 calls on 601 invoices). The large tier, Claude Opus 5.5, writes only hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run). Code checks the numbers in its sentence against the facts and falls back to a template if they differ. A per-run budget is checked in code before each call, against that call's worst case. Every network call runs concurrently. The trace holds cost and latency per step.
-- Proof: the cash close runs 194,651 orders in 53 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order. The live hard set costs $0.000016 per invoice (about ₹0.0014) and takes 11.1 s for 601 invoices. One Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out). Offline it is 0.21 ms per invoice, and 100,000 invoices take 21.2 s on a laptop. Touchless rate (paid with no person involved) is 63% on the hard set and 64% on the stand-in set, with 0 wrong payments.
+- Proof: the cash close runs 194,651 orders in 53 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order. The live hard set costs $0.000016 per invoice (about ₹0.0014) and takes 11.1 s for 601 invoices. One Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out). Offline it is about 0.3 ms per invoice (0.319 ms on the hard set, 0.297 ms on the stand-in set), and 100,000 invoices take 21.2 s on a laptop. Touchless rate (paid with no person involved) is 63% on the hard set live (62% offline) and 64% on the stand-in set, with 0 wrong payments.
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): take 2,000 invoices a quarter and m minutes of handling per invoice today. LedgeClose removes about 0.63 x 2,000 x m minutes per quarter and turns the rest into an exception list with reasons. For m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 

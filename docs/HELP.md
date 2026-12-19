@@ -74,16 +74,19 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 |---|---|
 | Wrong payments, every set, live and offline | 0 |
 | Blind hard set (601 invoices) | 153 / 153 planted problems held, 2 false alarms live, 99.67% after sign-off |
-| Unseen seed through the one command | 0 wrong, 153 / 153, 98.5% after sign-off, 2.3 s |
+| Unseen seed through the one command | 0 wrong, 153 / 153, 9 false alarms, 98.5% after sign-off, 0.5 s offline |
 | Stand-in set (2,000 invoices) | 390 / 390, 0 false alarms, 100% after sign-off |
-| Iteration 0 floor | 259 wrong payments; crashes on the hard set |
+| Iteration 0 floor | 575 wrong payments on the stand-in set (259 planted problems, 316 large invoices paid without a signature); crashes on the hard set |
 | Track 06 cash pack | 194,651 orders: 188,640 closed, 4,793 pending, 1,218 wrong; 53 s; 0 model calls |
 | Cash planted-fault eval | 238 / 238 caught across 8 fault types, 0 false alarms over 180,801 untouched orders |
 | Bank lines | all 23,841 credit lines claimed by an order leg |
 | Payment audit | 374 / 374 receipts pass; every tampered receipt fails |
 | Scale | 100,000 invoices in 21.2 s offline |
-| Stress tests | 51 / 51 |
-| Tests | 309+ pass |
+| India set (298 invoices) | 43 / 43 GSTR-2B and GSTIN cases caught, 0 wrong payments, 0 false alarms |
+| Guard mutation testing | 20 / 20 mutants killed |
+| Stress tests | 53 / 53 |
+| Tests | 356 pass |
+| CI | `.github/workflows/ci.yml` runs the tests and the stand-in eval offline on every GitHub push; `.gitlab-ci.yml` has the same jobs, switched on by `LEDGECLOSE_CI=1` |
 
 ## AWS services
 
@@ -108,6 +111,6 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 
 - P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 real orders traced.
 - P2 skills and graph. Small code skills + 2 model skills over a context graph. No single large prompt. The copilot uses read-only tools.
-- P3 evals and loop. Severity-tiered evals, blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
+- P3 evals and loop. Severity-tiered evals (GitHub Actions runs them and the tests on every push), blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
 - P4 guard and HITL. Two Cedar engines, Guardrail, signed executor, auditable receipts, exception-only sign-off in app and by email.
 - P5 cost and speed. $0.000016 per invoice, 0.19 ms per order, budgets checked in code.
