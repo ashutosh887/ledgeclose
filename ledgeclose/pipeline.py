@@ -61,7 +61,7 @@ def detect_instruction(text: str, budget) -> tuple[bool, dict]:
 
 
 def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str] | None = None, budget_usd: float = 2.0,
-        memory: Path | str | None = None) -> dict:
+        memory: Path | str | None = None, explain: bool = False) -> dict:
     t0 = time.perf_counter()
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     tr = Trace(traces / f"{run_id}.jsonl", run_id)
@@ -144,7 +144,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
             kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
             decisions.append({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
-            if llm is not None and failed:
+            if llm is not None and failed and explain:  # routing: the large model only when asked; code reasons are already plain
                 facts = {"invoice_id": iid, "vendor": inv.get("vendor_id"), "company": inv.get("company_id"), "amount": inv.get("total_amount"),
                          "currency": "INR", "reasons": [f"{f.code}: {f.detail}" for f in failed]}
                 with tr.timed() as tm:
@@ -180,8 +180,9 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="out/run")
     ap.add_argument("--traces", default="traces")
     ap.add_argument("--budget-usd", type=float, default=2.0)
+    ap.add_argument("--explain", action="store_true", help="have the large model word each hold explanation (costs one call per hold)")
     ap.add_argument("--memory", help="persistent memory (SQLite) shared across runs, e.g. out/memory.sqlite")
     ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
     a = ap.parse_args()
     appr = set(Path(a.approvals).read_text().split()) if a.approvals else set()
-    print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd, memory=a.memory), indent=1))
+    print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd, memory=a.memory, explain=a.explain), indent=1))

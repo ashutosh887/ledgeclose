@@ -1,0 +1,29 @@
+# confidential data and run output: never in the image
+data
+data/
+out/
+traces/
+*.csv
+*.zip
+*.jsonl
+# internal
+planning/
+CLAUDE.md
+AGENTS.md
+.claude/
+# secrets
+.env
+*.env
+# local tooling
+.venv/
+.git/
+.gitignore
+.pytest_cache/
+**/__pycache__/
+*.pyc
+tests/
+deploy/
+Dockerfile
+.dockerignore
+node_modules/
+.DS_Store
