@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, ToneMark } from "@/components/bits"
+import { Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, ToneMark, ScreenSkeleton } from "@/components/bits"
 import { CashError, CashNotRun, OrderSheet } from "@/components/cash"
 
 const PAGE = 50
@@ -19,7 +19,8 @@ const TAB_LABEL: Record<ReconTab, string> = { matched: "Matched", pending: "Pend
 
 export default function Recon({ go, params }: { go: Go; params: Record<string, string> }) {
   const { cash: c, cashNotRun, cashError, reload } = useRun()
-  const pickable = (c?.by_source ?? []).filter((x) => x.kind !== "bank")
+  const srcs = useCash((api) => api.reconSources(), [])
+  const pickable = srcs.data?.sources ?? []
   const [chosen, setChosen] = useState<string | null>(params.source ?? null)
   const source = chosen && pickable.some((p) => p.source === chosen) ? chosen : pickable[0]?.source ?? ""
   const [tab, setTab] = useState<ReconTab>(params.tab === "matched" || params.tab === "pending" ? params.tab : "wrong")
@@ -28,10 +29,10 @@ export default function Recon({ go, params }: { go: Go; params: Record<string, s
 
   const rec = useCash((api) => (source ? api.recon({ source, tab, limit: PAGE, offset: page * PAGE }) : Promise.resolve(null)), [source, tab, page])
 
-  if (!c) {
+  if (!c || !srcs.data) {
     if (cashNotRun) return <><PageHeader title="Reconciliations" /><CashNotRun go={go} what="Reconciliations" /></>
     if (cashError) return <><PageHeader title="Reconciliations" /><CashError error={cashError} retry={() => void reload()} /></>
-    return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-[480px]" /></div>
+    return <ScreenSkeleton figures={4} />
   }
 
   const pick = (s: string) => { setChosen(s); setPage(0); go("recon", { source: s, tab }) }

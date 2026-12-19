@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import {
-  ChevronsUpDown, FileText, Info, Moon, RefreshCw, Search, Sun,
+  ChevronsUpDown, CircleHelp, FileText, Info, Moon, RefreshCw, Search, Sun,
 } from "lucide-react"
 import { useRun } from "@/lib/store"
 import { fmtDate, fmtInt } from "@/lib/format"
@@ -24,22 +24,43 @@ import {
 import { CommandPalette } from "@/components/CommandPalette"
 import { Mark } from "@/components/Mark"
 import { GROUPS } from "@/lib/screens"
+import { prefetchOnHover } from "@/lib/prefetch"
 
 export type { ScreenId }
 
-const Landing = lazy(() => import("@/screens/Landing"))
-const HomeScreen = lazy(() => import("@/screens/Home"))
-const Overview = lazy(() => import("@/screens/Overview"))
-const Checklist = lazy(() => import("@/screens/Checklist"))
-const AskScreen = lazy(() => import("@/screens/Ask"))
-const CashClose = lazy(() => import("@/screens/CashClose"))
-const Recon = lazy(() => import("@/screens/Recon"))
-const ExceptionsScreen = lazy(() => import("@/screens/Exceptions"))
-const Signoff = lazy(() => import("@/screens/Signoff"))
-const Guard = lazy(() => import("@/screens/Guard"))
-const IntercompanyScreen = lazy(() => import("@/screens/Intercompany"))
-const RunScreen = lazy(() => import("@/screens/Run"))
-const PolicyScreen = lazy(() => import("@/screens/Policy"))
+const load = {
+  landing: () => import("@/screens/Landing"),
+  home: () => import("@/screens/Home"),
+  overview: () => import("@/screens/Overview"),
+  checklist: () => import("@/screens/Checklist"),
+  ask: () => import("@/screens/Ask"),
+  cash: () => import("@/screens/CashClose"),
+  recon: () => import("@/screens/Recon"),
+  exceptions: () => import("@/screens/Exceptions"),
+  signoff: () => import("@/screens/Signoff"),
+  guard: () => import("@/screens/Guard"),
+  intercompany: () => import("@/screens/Intercompany"),
+  run: () => import("@/screens/Run"),
+  policy: () => import("@/screens/Policy"),
+  flow: () => import("@/screens/Flow"),
+  help: () => import("@/screens/Help"),
+}
+prefetchOnHover(load)
+const Landing = lazy(load.landing)
+const HomeScreen = lazy(load.home)
+const Overview = lazy(load.overview)
+const Checklist = lazy(load.checklist)
+const AskScreen = lazy(load.ask)
+const CashClose = lazy(load.cash)
+const Recon = lazy(load.recon)
+const ExceptionsScreen = lazy(load.exceptions)
+const Signoff = lazy(load.signoff)
+const Guard = lazy(load.guard)
+const IntercompanyScreen = lazy(load.intercompany)
+const RunScreen = lazy(load.run)
+const PolicyScreen = lazy(load.policy)
+const FlowScreen = lazy(load.flow)
+const HelpScreen = lazy(load.help)
 
 const groupOf = (id: ScreenId) => GROUPS.find((g) => g.items.some((i) => i.id === id))!
 const itemOf = (id: ScreenId) => groupOf(id).items.find((i) => i.id === id)!
@@ -143,7 +164,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton size="lg" render={<a href="#/app" />} onClick={(e) => { e.preventDefault(); go("home") }} tooltip="LedgeClose">
+              <SidebarMenuButton size="lg" render={<a href="#/" aria-label="LedgeClose: open the landing page" />} tooltip="LedgeClose: landing page">
                 <Mark className="size-8" />
                 <div className="grid leading-tight">
                   <span className="text-[14px] font-semibold tracking-tight">LedgeClose</span>
@@ -173,6 +194,9 @@ function Shell({ route, go }: { route: Route; go: Go }) {
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-6">
           <SidebarTrigger className="-ml-1" />
+          <a href="#/" aria-label="LedgeClose: open the landing page" className="grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Mark className="size-6" />
+          </a>
           <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" />
           <Breadcrumb className="min-w-0">
             <BreadcrumbList className="flex-nowrap">
@@ -192,6 +216,14 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Find an invoice or order" onClick={() => setPalette(true)}>
               <Search className="size-4" />
             </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon-sm" aria-label="Help" aria-current={screen === "help" ? "page" : undefined} onClick={() => go("help")} />}
+              >
+                <CircleHelp className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Help: features, AWS services, glossary</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger
                 render={<Button variant="ghost" size="icon-sm" aria-label="Toggle dark theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} />}
@@ -222,6 +254,8 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             {screen === "intercompany" && <IntercompanyScreen />}
             {screen === "run" && <RunScreen />}
             {screen === "policy" && <PolicyScreen />}
+            {screen === "flow" && <FlowScreen go={go} />}
+            {screen === "help" && <HelpScreen go={go} />}
           </Suspense>
         </div>
       </SidebarInset>

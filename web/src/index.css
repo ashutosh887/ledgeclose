@@ -14,10 +14,20 @@
 @font-face { font-family: "Plex Mono"; font-style: normal; font-weight: 500; font-display: swap;
   src: url("../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
 
+@font-face { font-family: "Plex Condensed"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-sans-condensed/files/ibm-plex-sans-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Condensed"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("../node_modules/@fontsource/ibm-plex-sans-condensed/files/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2"); }
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
+    --font-heading: "Plex Condensed", "Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Plex Condensed", "Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    --color-ink: var(--ink);
+    --color-ink-foreground: var(--ink-foreground);
+    --color-ink-muted: var(--ink-muted);
+    --color-ink-rule: var(--ink-rule);
     --font-sans: "Plex Sans", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
     --color-pay: var(--pay);
@@ -67,85 +77,93 @@
 }
 
 :root {
-    /* Ledger paper, ink and four decision colours. */
-    --background: #f4f6f5;
-    --foreground: #18211d;
-    --card: #ffffff;
-    --card-foreground: #18211d;
+    /* Ink and ledger. Paper is cool grey; ink is navy. Colour is spent only on the four decisions. */
+    --background: #eceff3;
+    --foreground: #0f1a2e;
+    --card: #fbfcfd;
+    --card-foreground: #0f1a2e;
     --popover: #ffffff;
-    --popover-foreground: #18211d;
-    --primary: #1d5a46;
-    --primary-foreground: #f4faf7;
-    --secondary: #e9eeeb;
-    --secondary-foreground: #18211d;
-    --muted: #eef1ef;
-    --muted-foreground: #5b6863;
-    --accent: #e6ede9;
-    --accent-foreground: #18211d;
-    --destructive: #b42318;
-    --border: #dbe1dd;
-    --input: #cfd7d2;
-    --ring: #1d5a46;
-    --pay: #1f7a58;
-    --hold: #b4651c;
-    --ask: #3d4fa6;
-    --deny: #b42318;
-    --process: #66736d;
-    --rail: #eaeeec;
-    --chart-1: #1f7a58;
-    --chart-2: #b4651c;
-    --chart-3: #3d4fa6;
-    --chart-4: #b42318;
-    --chart-5: #66736d;
-    --radius: 0.375rem;
-    --sidebar: #eaeeec;
-    --sidebar-foreground: #18211d;
-    --sidebar-primary: #1d5a46;
-    --sidebar-primary-foreground: #f4faf7;
-    --sidebar-accent: #dde4e0;
-    --sidebar-accent-foreground: #18211d;
-    --sidebar-border: #d3dad6;
-    --sidebar-ring: #1d5a46;
+    --popover-foreground: #0f1a2e;
+    --primary: #13254a;
+    --primary-foreground: #f3f6fb;
+    --secondary: #e2e7ee;
+    --secondary-foreground: #0f1a2e;
+    --muted: #e6eaf0;
+    --muted-foreground: #556079;
+    --accent: #e0e6ef;
+    --accent-foreground: #0f1a2e;
+    --destructive: #c0271d;
+    --border: #d3d9e2;
+    --input: #c6cedb;
+    --ring: #2f55d4;
+    --pay: #0f7448;
+    --hold: #a45600;
+    --ask: #2f55d4;
+    --deny: #c0271d;
+    --process: #66708a;
+    --rail: #e3e7ed;
+    --ink: #0d1830;
+    --ink-foreground: #e9eef7;
+    --ink-muted: #8c99b5;
+    --ink-rule: #22304d;
+    --chart-1: #0f7448;
+    --chart-2: #a45600;
+    --chart-3: #2f55d4;
+    --chart-4: #c0271d;
+    --chart-5: #66708a;
+    --radius: 0.3rem;
+    --sidebar: #0d1830;
+    --sidebar-foreground: #c9d2e3;
+    --sidebar-primary: #f3f6fb;
+    --sidebar-primary-foreground: #0d1830;
+    --sidebar-accent: #1a2742;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #1e2b47;
+    --sidebar-ring: #6f8ff0;
 }
 
 .dark {
-    --background: #0f1513;
-    --foreground: #e3e9e6;
-    --card: #151d1a;
-    --card-foreground: #e3e9e6;
-    --popover: #18211d;
-    --popover-foreground: #e3e9e6;
-    --primary: #6cc4a0;
-    --primary-foreground: #0c1512;
-    --secondary: #1d2723;
-    --secondary-foreground: #e3e9e6;
-    --muted: #1a2420;
-    --muted-foreground: #93a19b;
-    --accent: #1f2a26;
-    --accent-foreground: #e3e9e6;
-    --destructive: #f07167;
-    --border: #25302b;
-    --input: #2e3a35;
-    --ring: #6cc4a0;
-    --pay: #5cbf95;
-    --hold: #e19a52;
-    --ask: #8d9cf0;
-    --deny: #f07167;
-    --process: #8f9c96;
-    --rail: #121916;
-    --chart-1: #5cbf95;
-    --chart-2: #e19a52;
-    --chart-3: #8d9cf0;
-    --chart-4: #f07167;
-    --chart-5: #8f9c96;
-    --sidebar: #121916;
-    --sidebar-foreground: #e3e9e6;
-    --sidebar-primary: #6cc4a0;
-    --sidebar-primary-foreground: #0c1512;
-    --sidebar-accent: #1d2723;
-    --sidebar-accent-foreground: #e3e9e6;
-    --sidebar-border: #25302b;
-    --sidebar-ring: #6cc4a0;
+    --background: #08101f;
+    --foreground: #e3e9f3;
+    --card: #0e182b;
+    --card-foreground: #e3e9f3;
+    --popover: #121d33;
+    --popover-foreground: #e3e9f3;
+    --primary: #dfe7f6;
+    --primary-foreground: #0b1427;
+    --secondary: #16223a;
+    --secondary-foreground: #e3e9f3;
+    --muted: #131e34;
+    --muted-foreground: #8e9ab3;
+    --accent: #18253f;
+    --accent-foreground: #e3e9f3;
+    --destructive: #f2776c;
+    --border: #1d2a44;
+    --input: #283754;
+    --ring: #7f9cf5;
+    --pay: #4cc38a;
+    --hold: #e8a24a;
+    --ask: #8ea6ff;
+    --deny: #f2776c;
+    --process: #8f9ab2;
+    --rail: #0b1426;
+    --ink: #050b17;
+    --ink-foreground: #e3e9f3;
+    --ink-muted: #8794b0;
+    --ink-rule: #1b2740;
+    --chart-1: #4cc38a;
+    --chart-2: #e8a24a;
+    --chart-3: #8ea6ff;
+    --chart-4: #f2776c;
+    --chart-5: #8f9ab2;
+    --sidebar: #050b17;
+    --sidebar-foreground: #b9c4d9;
+    --sidebar-primary: #e3e9f3;
+    --sidebar-primary-foreground: #050b17;
+    --sidebar-accent: #121d33;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #16223a;
+    --sidebar-ring: #7f9cf5;
 }
 
 @layer base {
@@ -161,6 +179,7 @@
     -webkit-font-smoothing: antialiased;
     }
   body { font-feature-settings: "ss02" 0; }
+  h1, h2, h3, [data-slot="card-title"] { font-family: var(--font-heading); }
 }
 
 @layer utilities {
@@ -168,4 +187,19 @@
   .id { font-family: var(--font-mono); font-size: 0.92em; letter-spacing: -0.01em; }
   /* the accountant's total: single rule above, double rule below */
   .ledger-total { border-top: 1px solid color-mix(in oklab, currentColor 55%, transparent); border-bottom: 3px double currentColor; padding: 2px 0 3px; }
+  /* Condensed display face for headlines and key figures. */
+  .display { font-family: var(--font-display); font-feature-settings: "tnum" 1, "lnum" 1; letter-spacing: -0.012em; }
+  /* One entrance for each screen; nothing else moves unless asked to. */
+  .enter { animation: lc-enter 380ms cubic-bezier(.2,.7,.2,1) both; }
+  .enter-2 { animation: lc-enter 380ms 70ms cubic-bezier(.2,.7,.2,1) both; }
+  .enter-3 { animation: lc-enter 380ms 140ms cubic-bezier(.2,.7,.2,1) both; }
+  /* ruled paper behind the ink panel */
+  .ink-rules { background-image: repeating-linear-gradient(to bottom, transparent 0 31px, var(--ink-rule) 31px 32px); }
+}
+
+@keyframes lc-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .enter, .enter-2, .enter-3 { animation: none; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }

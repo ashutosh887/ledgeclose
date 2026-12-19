@@ -22,7 +22,7 @@ export function CashStatusPill({ status }: { status: CashStatus | string }) {
 /** Shown when /api/cash/* answers 404. No numbers are made up to fill the space. */
 export function CashNotRun({ go, what = "Cash close" }: { go: Go; what?: string }) {
   return (
-    <section className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
+    <section className="rounded-md border border-dashed bg-card px-6 py-12 text-center">
       <div className="mx-auto max-w-md space-y-2">
         <h2 className="text-[15px] font-semibold">{what === "Cash close" ? "Cash close has not run yet" : `${what}: cash close has not run yet`}</h2>
         <p className="text-[13px] leading-5 text-muted-foreground">

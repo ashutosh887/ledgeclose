@@ -246,6 +246,10 @@ export type CashOrder = {
 }
 
 export type ReconTab = "matched" | "pending" | "wrong"
+export type ReconSource = {
+  source: string; kind: SourceKind; orders: number; expected: number; received: number; matched_pct: number
+  missing_files: number; late_files: number; duplicates: number
+}
 export type CashRecon = {
   source: string
   bank: string
@@ -329,6 +333,7 @@ export const api = {
       request<CashExceptions>(`/api/cash/exceptions${qs(f)}`),
     order: (id: string) => request<CashOrder>(`/api/cash/order/${encodeURIComponent(id)}`),
     recon: (f: { source: string; tab: ReconTab; limit?: number; offset?: number }) => request<CashRecon>(`/api/cash/recon${qs(f)}`),
+    reconSources: () => request<{ sources: ReconSource[] }>(`/api/cash/recon-sources`),
     explain: (id: string) => request<CashExplain>(`/api/cash/explain/${encodeURIComponent(id)}`, { method: "POST" }),
   },
 }

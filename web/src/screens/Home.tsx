@@ -5,12 +5,10 @@ import { fmtDate, fmtInt, fmtINR, fmtINRShort } from "@/lib/format"
 import { buildChecklist, progressOf } from "@/lib/checklist"
 import type { Go, ScreenId } from "@/lib/nav"
 import { cn } from "@/lib/utils"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { StatusPill, type Tone } from "@/components/bits"
+import { CountUp, ScreenSkeleton, StatusPill, type Tone } from "@/components/bits"
 
 function Kpi({ label, value, sub, tone, onClick }: { label: string; value: ReactNode; sub: ReactNode; tone?: "good" | "bad" | "attention"; onClick?: () => void }) {
   const color = tone === "good" ? "var(--pay)" : tone === "bad" ? "var(--deny)" : tone === "attention" ? "var(--hold)" : undefined
@@ -19,12 +17,12 @@ function Kpi({ label, value, sub, tone, onClick }: { label: string; value: React
     <Comp
       onClick={onClick}
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-xl bg-card p-4 text-left ring-1 ring-foreground/10 sm:gap-1.5 sm:p-5",
-        onClick && "outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 flex-col gap-1 bg-card p-4 text-left transition-colors sm:gap-1.5 sm:px-6 sm:py-5",
+        onClick && "outline-none hover:bg-muted/60 focus-visible:bg-muted focus-visible:shadow-[inset_2px_0_0_var(--ring)]",
       )}
     >
       <span className="text-[12.5px] text-muted-foreground sm:text-[13px]">{label}</span>
-      <span className="num text-[22px] leading-7 font-semibold tracking-tight sm:text-[30px] sm:leading-9" style={{ color }}>{value}</span>
+      <span className="display num text-[26px] leading-8 font-semibold sm:text-[36px] sm:leading-10" style={{ color }}><CountUp value={value} /></span>
       <span className="text-[12px] leading-[18px] text-muted-foreground sm:text-[12.5px] sm:leading-5">{sub}</span>
     </Comp>
   )
@@ -39,11 +37,11 @@ function Flow({ steps }: { steps: Step[] }) {
         <li key={s.label} className="flex items-center gap-1">
           {s.off ? (
             <Tooltip>
-              <TooltipTrigger render={<span className="rounded-md border border-dashed px-2 py-0.5 text-[12px] text-muted-foreground" />}>{s.label}</TooltipTrigger>
+              <TooltipTrigger render={<span className="text-[12.5px] text-muted-foreground line-through decoration-dotted" />}>{s.label}</TooltipTrigger>
               <TooltipContent>{s.off}</TooltipContent>
             </Tooltip>
           ) : (
-            <span className="rounded-md bg-muted px-2 py-0.5 text-[12px] font-medium">{s.label}</span>
+            <span className="text-[12.5px] font-medium text-foreground/80">{s.label}</span>
           )}
           {i < steps.length - 1 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
         </li>
@@ -59,8 +57,8 @@ function Stage({
     <Card className="min-w-0">
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
-          <CardTitle className="flex items-center gap-2.5 text-[15px] font-semibold">
-            <span className="num grid size-6 place-items-center rounded-full bg-primary text-[12px] text-primary-foreground">{n}</span>
+          <CardTitle className="flex items-baseline gap-2 text-[18px] font-semibold">
+            <span className="display num text-[15px] text-muted-foreground">{n}</span>
             {title}
           </CardTitle>
           <StatusPill tone={tone}>{status}</StatusPill>
@@ -86,7 +84,7 @@ function Stage({
 
 export default function Home({ go }: { go: Go }) {
   const { summary: s, exceptions: ex, cash, cashNotRun } = useRun()
-  if (!s) return <div className="grid grid-cols-[minmax(0,1fr)] gap-6"><Skeleton className="h-16 w-2/3" /><Skeleton className="h-32" /><Skeleton className="h-72" /></div>
+  if (!s) return <ScreenSkeleton figures={3} rows={5} />
 
   const debit = s.ic_totals ? s.ic_totals.debit_paise / 100 : 0
   const credit = s.ic_totals ? s.ic_totals.credit_paise / 100 : 0
@@ -102,12 +100,11 @@ export default function Home({ go }: { go: Go }) {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
-      <section className="max-w-3xl">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="num">Quarter ending 31 Dec 2026</Badge>
-          {cash && <Badge variant="outline" className="num">Snapshot {fmtDate(cash.period.snapshot)}</Badge>}
-        </div>
-        <h1 className="text-[30px] leading-[38px] font-semibold tracking-tight sm:text-[36px] sm:leading-[44px]">
+      <section className="enter max-w-4xl">
+        <p className="num text-[13px] text-muted-foreground">
+          Quarter ending 31 Dec 2026{cash && <>, cash snapshot {fmtDate(cash.period.snapshot)}</>}
+        </p>
+        <h1 className="display mt-2 text-[34px] leading-[38px] font-semibold sm:text-[44px] sm:leading-[48px]">
           {ok ? "The group's books are closed for day one." : "The close is not clean yet."}
         </h1>
         <p className="mt-3 text-[15px] leading-7 text-muted-foreground">
@@ -116,7 +113,7 @@ export default function Home({ go }: { go: Go }) {
         </p>
       </section>
 
-      <section aria-label="Headline numbers" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+      <section aria-label="Headline numbers" className="enter-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-3">
         <Kpi label="Orders processed" value={cash ? fmtInt(cash.orders) : "—"} sub={cash ? `${fmtInt(cash.closed)} reached the bank with the right amount` : "Cash close has not run"} onClick={goTo("cash")} />
         <Kpi label="Invoices processed" value={fmtInt(s.invoices)} sub={`${fmtInt(s.paid)} paid, ${fmtInt(s.held)} held, ${fmtInt(s.asked)} for sign-off`} onClick={goTo("exceptions")} />
         <Kpi label="Paid to vendors" value={fmtINRShort(s.paid_amount)} sub={s.payments_without_guard_allow ? `${fmtInt(s.payments_without_guard_allow)} without a guard allow` : "Every payment carries a guard allow"} onClick={goTo("guard")} />
@@ -128,9 +125,9 @@ export default function Home({ go }: { go: Go }) {
           sub={`${fmtInt(s.held)} held, ${fmtInt(s.asked)} sign-off, ${fmtInt(s.ic_exceptions)} intercompany${cash ? `, ${fmtInt(cash.wrong)} orders` : ""}`} onClick={goTo("checklist")} />
       </section>
 
-      <section aria-label="How the close ran" className="grid gap-4">
+      <section aria-label="How the close ran" className="enter-3 grid gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[17px] font-semibold tracking-tight">How the close ran</h2>
+          <h2 className="text-[20px] font-semibold">How the close ran</h2>
           <span className="num text-[13px] text-muted-foreground">{prog.done} of {prog.total} checklist tasks done</span>
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
@@ -163,7 +160,7 @@ export default function Home({ go }: { go: Go }) {
       {open.length > 0 && (
         <Card className="gap-0 py-0">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 sm:px-6">
-            <CardTitle className="text-[15px] font-semibold">What needs you next</CardTitle>
+            <CardTitle className="text-[16px] font-semibold">What needs you next</CardTitle>
             <Button variant="ghost" size="sm" onClick={goTo("checklist")}>Full checklist<ArrowRight /></Button>
           </div>
           <ul className="divide-y">

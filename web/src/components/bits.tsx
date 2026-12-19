@@ -1,7 +1,8 @@
-import type { KeyboardEvent, ReactNode } from "react"
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { codeInfo, SEVERITY_VAR, type Severity } from "@/lib/codes"
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 
 /** A titled card. Header holds the title and one line of context; the body holds the work. */
 export function Panel({
@@ -10,15 +11,15 @@ export function Panel({
   return (
     <Card id={id} className={cn("min-w-0 gap-0 py-0", className)}>
       {(title || aside) && (
-        <div data-slot="card-header" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3.5 sm:px-6">
+        <div data-slot="card-header" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3 sm:px-6">
           <div className="min-w-0">
-            <CardTitle className="text-[14px] font-semibold tracking-tight">{title}</CardTitle>
+            <CardTitle className="text-[15px] font-semibold tracking-tight">{title}</CardTitle>
             {description && <CardDescription className="mt-0.5 text-[12.5px]">{description}</CardDescription>}
           </div>
           {aside && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{aside}</div>}
         </div>
       )}
-      <CardContent className={cn("p-5 sm:p-6", bodyClassName)}>{children}</CardContent>
+      <CardContent className={cn("p-5", bodyClassName)}>{children}</CardContent>
     </Card>
   )
 }
@@ -26,14 +27,72 @@ export function Panel({
 /** Title of the screen, one line of state, and the screen's own actions. */
 export function PageHeader({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="enter mb-2 flex flex-wrap items-end justify-between gap-4 border-b pb-5">
       <div className="min-w-0 max-w-3xl">
-        <h1 className="text-[24px] leading-8 font-semibold tracking-tight">{title}</h1>
-        {meta && <div className="mt-1 text-[13.5px] leading-6 text-muted-foreground">{meta}</div>}
+        <h1 className="display text-[30px] leading-9 font-semibold">{title}</h1>
+        {meta && <div className="mt-1.5 text-[13.5px] leading-6 text-muted-foreground">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
+}
+
+/** Placeholder in the shape of a screen: header, a strip of figures, then a table. */
+export function ScreenSkeleton({ figures = 4, rows = 8 }: { figures?: number; rows?: number }) {
+  return (
+    <div className="grid gap-6" aria-busy="true" aria-label="Loading">
+      <div className="grid gap-2 border-b pb-5"><Skeleton className="h-8 w-72" /><Skeleton className="h-4 w-[28rem] max-w-full" /></div>
+      {figures > 0 && (
+        <div className="grid gap-px overflow-hidden rounded-md border bg-border" style={{ gridTemplateColumns: `repeat(${figures}, minmax(0, 1fr))` }}>
+          {Array.from({ length: figures }, (_, i) => (
+            <div key={i} className="grid gap-2 bg-card px-5 py-4"><Skeleton className="h-3 w-24" /><Skeleton className="h-7 w-28" /></div>
+          ))}
+        </div>
+      )}
+      <div className="overflow-hidden rounded-md border bg-card">
+        <div className="border-b px-5 py-3"><Skeleton className="h-4 w-40" /></div>
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex items-center gap-6 border-b px-5 py-3 last:border-0">
+            <Skeleton className="h-3.5 w-28" /><Skeleton className="h-3.5 flex-1" /><Skeleton className="h-3.5 w-20" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const reduced = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+
+/**
+ * Counts a figure up from zero once, on mount. Takes the formatted string and animates only its digits,
+ * so "₹227.01 Cr", "1,93,025" and "153 / 153" keep their own format. Off under reduced motion.
+ */
+export function CountUp({ value, ms = 700 }: { value: ReactNode; ms?: number }) {
+  const text = typeof value === "string" || typeof value === "number" ? String(value) : null
+  const [t, setT] = useState(() => (text && !reduced() ? 0 : 1))
+  useEffect(() => {
+    if (!text || reduced()) { setT(1); return }
+    let raf = 0
+    const t0 = performance.now()
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms)
+      setT(1 - Math.pow(1 - k, 3))
+      if (k < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    // A hidden tab pauses animation frames; the figure must still land on its value.
+    const end = window.setTimeout(() => setT(1), ms + 80)
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(end); setT(1) }
+  }, [text, ms])
+  if (!text) return <>{value}</>
+  if (t >= 1) return <>{text}</>
+  return <>{text.replace(/\d[\d,]*(\.\d+)?/g, (m) => {
+    const dec = m.split(".")[1]?.length ?? 0
+    const n = parseFloat(m.replace(/,/g, "")) * t
+    const indian = /\d,\d\d,/.test(m)
+    const s = n.toLocaleString(indian ? "en-IN" : "en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: m.includes(",") })
+    return s
+  })}</>
 }
 
 export function Dot({ color, className }: { color: string; className?: string }) {
@@ -128,7 +187,7 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 /** One horizontal strip of figures, divided by rules, not boxed into cards. */
 export function FigureStrip({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("grid gap-px overflow-hidden rounded-xl bg-border ring-1 ring-foreground/10", className)}>{children}</section>
+  return <section className={cn("enter-2 grid gap-px overflow-hidden rounded-md border bg-border", className)}>{children}</section>
 }
 
 export function Figure({
@@ -139,13 +198,13 @@ export function Figure({
     <Comp
       onClick={onClick}
       className={cn(
-        "flex min-w-0 flex-col items-start gap-1 bg-card px-5 py-4 text-left",
+        "flex min-w-0 flex-col items-start gap-1 bg-card px-5 py-4 text-left transition-colors",
         onClick && "hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         className,
       )}
     >
       <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{tone && <ToneMark tone={tone} />}{label}</span>
-      <span className="num max-w-full truncate text-[24px] leading-8 font-semibold tracking-tight">{value}</span>
+      <span className="display num max-w-full truncate text-[28px] leading-8 font-semibold"><CountUp value={value} /></span>
       {sub && <span className="num max-w-full truncate text-[11.5px] text-muted-foreground">{sub}</span>}
     </Comp>
   )
@@ -196,7 +255,7 @@ export function Meter({ pct, color = "var(--pay)", className }: { pct: number; c
   const p = Math.max(0, Math.min(100, pct))
   return (
     <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-muted", className)} aria-hidden>
-      <div className="h-full rounded-full" style={{ width: `${p}%`, background: color }} />
+      <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${p}%`, background: color }} />
     </div>
   )
 }

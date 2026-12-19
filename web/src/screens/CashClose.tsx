@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Dot, Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StackBar } from "@/components/bits"
+import { Dot, Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StackBar, ScreenSkeleton } from "@/components/bits"
 import { CashError, CashNotRun, OrderSheet } from "@/components/cash"
 
 const PAGE = 25
@@ -123,7 +123,7 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
   if (!c) {
     if (cashNotRun) return <><PageHeader title="Cash close" /><CashNotRun go={go} /></>
     if (cashError) return <><PageHeader title="Cash close" /><CashError error={cashError} retry={() => void reload()} /></>
-    return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-80" /></div>
+    return <ScreenSkeleton figures={4} />
   }
 
   const setF = (f: () => void) => { f(); setPage(0); setTab("orders") }

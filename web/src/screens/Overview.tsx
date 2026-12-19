@@ -7,8 +7,7 @@ import { fmtDate, fmtInt, fmtINR, fmtINRShort, fmtMs, fmtUSD } from "@/lib/forma
 import { buildChecklist, progressOf, type Task } from "@/lib/checklist"
 import type { Go } from "@/lib/nav"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Dot, Figure, FigureStrip, PageHeader, Panel, Segmented, StatusPill, ToneMark, TONE_VAR } from "@/components/bits"
+import { Dot, Figure, FigureStrip, PageHeader, Panel, Segmented, StatusPill, ToneMark, TONE_VAR, ScreenSkeleton } from "@/components/bits"
 import { IndiaTileMap } from "@/components/IndiaTileMap"
 
 function TipBox({ title, rows }: { title: ReactNode; rows: [ReactNode, ReactNode, string?][] }) {
@@ -54,7 +53,7 @@ export default function Overview({ go }: { go: Go }) {
   const { summary: s, breakdown: b, exceptions: ex, cash, cashNotRun } = useRun()
   const [byAmount, setByAmount] = useState<"count" | "amount">("count")
 
-  if (!s || !b) return <div className="grid grid-cols-[minmax(0,1fr)] gap-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-20" /><Skeleton className="h-80" /></div>
+  if (!s || !b) return <ScreenSkeleton figures={6} />
 
   const tasks = buildChecklist(s, ex, cash, cashNotRun)
   const prog = progressOf(tasks)
@@ -91,7 +90,7 @@ export default function Overview({ go }: { go: Go }) {
       />
 
       {/* Period header: progress of the close checklist and what stands in the way. */}
-      <section className="grid grid-cols-[minmax(0,1fr)] rounded-xl bg-card ring-1 ring-foreground/10 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" aria-label="Close progress">
+      <section className="grid grid-cols-[minmax(0,1fr)] rounded-md border bg-card lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" aria-label="Close progress">
         <div className="space-y-3 p-4 sm:p-5 lg:border-r">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="num text-[34px] leading-none font-semibold tracking-tight">{prog.done}<span className="text-muted-foreground"> of {prog.total}</span></span>
@@ -133,7 +132,7 @@ export default function Overview({ go }: { go: Go }) {
       </section>
 
       {/* The close certificate: the three facts a controller must be able to sign. */}
-      <section className="grid rounded-xl bg-card ring-1 ring-foreground/10 md:grid-cols-2 xl:grid-cols-[1.05fr_1.35fr_1fr]" aria-label="Close certificate">
+      <section className="grid rounded-md border bg-card md:grid-cols-2 xl:grid-cols-[1.05fr_1.35fr_1fr]" aria-label="Close certificate">
         <div className="flex gap-5 border-b p-4 sm:p-5 md:border-r xl:border-b-0">
           <div className="num text-[56px] leading-[0.9] font-semibold tracking-tighter" style={{ color: verdictOk ? "var(--pay)" : "var(--deny)" }}>
             {s.wrong_payments ?? "—"}

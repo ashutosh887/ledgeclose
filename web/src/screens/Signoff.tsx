@@ -9,8 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Skeleton } from "@/components/ui/skeleton"
-import { DecisionBadge, Empty, PageHeader, Panel, Verdict } from "@/components/bits"
+import { DecisionBadge, Empty, PageHeader, Panel, Verdict, ScreenSkeleton } from "@/components/bits"
 import { TraceSheet } from "@/components/TraceSheet"
 
 export default function Signoff() {
@@ -62,7 +61,7 @@ export default function Signoff() {
     }
   }
 
-  if (!ex) return <Skeleton className="h-[600px]" />
+  if (!ex) return <ScreenSkeleton figures={0} rows={10} />
 
   return (
     <>

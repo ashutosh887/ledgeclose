@@ -6,9 +6,8 @@ import { fmtInt, fmtINR, fmtINRShort, parseAmount } from "@/lib/format"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { Empty, PageHeader, Panel, ReasonBadge, rowClass, rowKeys, SeverityBadge } from "@/components/bits"
+import { Empty, PageHeader, Panel, ReasonBadge, rowClass, rowKeys, SeverityBadge, ScreenSkeleton } from "@/components/bits"
 import { TraceSheet } from "@/components/TraceSheet"
 
 const ALL = "__all"
@@ -48,7 +47,7 @@ export default function ExceptionsScreen({ params = {} }: { params?: Record<stri
     })
   }, [ex, code, company, sev, q, sort])
 
-  if (!ex) return <Skeleton className="h-[600px]" />
+  if (!ex) return <ScreenSkeleton figures={0} rows={12} />
 
   const total = rows.reduce((t, r) => t + (r.amt ?? 0), 0)
   const sevCounts = Object.fromEntries(SEVERITY_ORDER.map((s) => [s, ex.holds.filter((h) => worstSeverity(splitCodes(h.codes)) === s).length]))

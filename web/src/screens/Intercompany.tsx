@@ -1,14 +1,13 @@
 import { useRun } from "@/lib/store"
 import { fmtInt, fmtINR, fmtINRShort } from "@/lib/format"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Dot, Empty, PageHeader, Panel } from "@/components/bits"
+import { Dot, Empty, PageHeader, Panel, ScreenSkeleton } from "@/components/bits"
 import { EDGE_LABEL, EDGE_VAR, IcGraph } from "@/components/IcGraph"
 import type { IcEdge } from "@/lib/api"
 
 export default function IntercompanyScreen() {
   const { ic } = useRun()
-  if (!ic) return <Skeleton className="h-[600px]" />
+  if (!ic) return <ScreenSkeleton figures={0} rows={10} />
   const statuses: IcEdge["status"][] = ["matched", "mismatch", "one_sided"]
   const diff = (ic.totals.debit_paise - ic.totals.credit_paise) / 100
 

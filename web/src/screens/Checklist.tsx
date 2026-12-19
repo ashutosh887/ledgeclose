@@ -5,8 +5,7 @@ import { AREAS, buildChecklist, companyStatus, progressOf } from "@/lib/checklis
 import { fmtInt, fmtINRShort, shortHash } from "@/lib/format"
 import type { Go } from "@/lib/nav"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Empty, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, TONE_VAR } from "@/components/bits"
+import { Empty, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StatusPill, TONE_VAR, ScreenSkeleton } from "@/components/bits"
 
 type Filter = "all" | "open" | "done"
 
@@ -18,7 +17,7 @@ export default function Checklist({ go }: { go: Go }) {
     api.signoffs().then(setLog, () => setLog([]))
   }, [])
 
-  if (!s || !b) return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-[480px]" /></div>
+  if (!s || !b) return <ScreenSkeleton figures={0} rows={10} />
 
   const tasks = buildChecklist(s, ex, cash, cashNotRun)
   const prog = progressOf(tasks)
