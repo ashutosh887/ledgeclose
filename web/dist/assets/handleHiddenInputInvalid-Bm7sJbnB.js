@@ -1,0 +1,1 @@
+function e(e){let{style:t}=e.currentTarget;t.width=`1px`,t.height=`1px`}export{e as t};

@@ -62,7 +62,7 @@ export default function Guard({ go }: { go: Go }) {
       title="Pay guard"
       meta={<>Cedar decides every payment from facts the checks produced, never from model text. Try to talk it into paying. <button className="underline underline-offset-2 hover:text-foreground" onClick={() => go("policy")}>Read the full policy</button></>}
     />
-    <div className="grid gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <Panel
         className="order-2 xl:order-1 xl:col-span-7"
         bodyClassName="p-0"

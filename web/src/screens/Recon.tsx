@@ -42,7 +42,7 @@ export default function Recon({ go, params }: { go: Go; params: Record<string, s
   const items = pickable.map((p) => ({ value: p.source, label: p.source }))
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Reconciliations"
         meta={r ? <>{r.source} against {r.bank}. Each row pairs what the orders say should arrive with what the statement shows.</> : "Pick a source to reconcile against the bank statement."}
@@ -56,7 +56,7 @@ export default function Recon({ go, params }: { go: Go; params: Record<string, s
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <Panel className="hidden self-start lg:block" title="Source" bodyClassName="p-1">
           <ul role="listbox" aria-label="Source" className="space-y-px">
             {pickable.map((p) => {

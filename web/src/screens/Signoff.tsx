@@ -53,7 +53,7 @@ export default function Signoff() {
   return (
     <>
     <PageHeader title="Sign-off queue" meta="Invoices that passed every check but sit above the auto-pay limit. A controller signs; the pay guard still decides each payment." />
-    <div className="grid gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <Panel
         className="xl:col-span-8"
         bodyClassName="p-0"

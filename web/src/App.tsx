@@ -1,20 +1,34 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import {
-  ArrowLeftRight, Banknote, CalendarRange, FileText, FileWarning, GitFork, LayoutGrid, ListChecks, Menu, Moon, PenLine, Play, RefreshCw, ShieldCheck, Sun,
+  ChevronsUpDown, FileText, Moon, RefreshCw, Search, Sun,
 } from "lucide-react"
 import { useRun } from "@/lib/store"
 import { fmtDate, fmtInt } from "@/lib/format"
-import { hashFor, parseHash, type Go, type ScreenId } from "@/lib/nav"
+import { hashFor, parseHash, type Go, type Route, type ScreenId } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset,
+  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar,
+} from "@/components/ui/sidebar"
+import { CommandPalette } from "@/components/CommandPalette"
+import { Mark } from "@/components/Mark"
+import { GROUPS } from "@/lib/screens"
 
 export type { ScreenId }
 
+const Landing = lazy(() => import("@/screens/Landing"))
+const HomeScreen = lazy(() => import("@/screens/Home"))
 const Overview = lazy(() => import("@/screens/Overview"))
 const Checklist = lazy(() => import("@/screens/Checklist"))
 const CashClose = lazy(() => import("@/screens/CashClose"))
@@ -26,159 +40,149 @@ const IntercompanyScreen = lazy(() => import("@/screens/Intercompany"))
 const RunScreen = lazy(() => import("@/screens/Run"))
 const PolicyScreen = lazy(() => import("@/screens/Policy"))
 
-type Item = { id: ScreenId; label: string; icon: ComponentType<{ className?: string }> }
-const GROUPS: { label: string; items: Item[] }[] = [
-  { label: "Close", items: [
-    { id: "overview", label: "Close overview", icon: LayoutGrid },
-    { id: "checklist", label: "Checklist", icon: ListChecks },
-  ] },
-  { label: "Cash", items: [
-    { id: "cash", label: "Cash close", icon: Banknote },
-    { id: "recon", label: "Reconciliations", icon: ArrowLeftRight },
-  ] },
-  { label: "Payables", items: [
-    { id: "exceptions", label: "Exceptions", icon: FileWarning },
-    { id: "signoff", label: "Sign-off queue", icon: PenLine },
-    { id: "guard", label: "Pay guard", icon: ShieldCheck },
-  ] },
-  { label: "Group", items: [{ id: "intercompany", label: "Intercompany", icon: GitFork }] },
-  { label: "Tools", items: [
-    { id: "run", label: "Run on new data", icon: Play },
-    { id: "policy", label: "Policy", icon: FileText },
-  ] },
-]
+const groupOf = (id: ScreenId) => GROUPS.find((g) => g.items.some((i) => i.id === id))!
+const itemOf = (id: ScreenId) => groupOf(id).items.find((i) => i.id === id)!
 
-function Mark() {
+function NavMenu({ screen, go, counts }: { screen: ScreenId; go: Go; counts: Partial<Record<ScreenId, number>> }) {
+  const { setOpenMobile } = useSidebar()
   return (
-    <svg viewBox="0 0 32 32" className="size-6 shrink-0" aria-hidden>
-      <rect width="32" height="32" rx="6" fill="var(--primary)" />
-      <path d="M8 19h16M8 23h16M8 25.5h16" stroke="var(--primary-foreground)" strokeWidth="1.6" />
-      <path d="M10 8v8h7" stroke="var(--primary-foreground)" strokeWidth="2.4" fill="none" />
-    </svg>
-  )
-}
-
-function Nav({ screen, go, counts }: { screen: ScreenId; go: Go; counts: Partial<Record<ScreenId, number>> }) {
-  return (
-    <div className="flex flex-col gap-3 p-2">
+    <>
       {GROUPS.map((g) => (
-        <div key={g.label}>
-          <div className="px-2.5 pb-1 text-[11.5px] font-medium text-muted-foreground">{g.label}</div>
-          <ul className="flex flex-col gap-px">
-            {g.items.map((s) => {
-              const Icon = s.icon
-              const active = s.id === screen
-              const n = counts[s.id]
-              return (
-                <li key={s.id}>
-                  <a
-                    href={hashFor(s.id)}
-                    onClick={(e) => { e.preventDefault(); go(s.id) }}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex h-8 w-full items-center gap-2.5 rounded-[5px] px-2.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active ? "bg-card font-medium text-foreground shadow-[inset_2px_0_0_var(--primary),0_0_0_1px_var(--border)]" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="size-4 shrink-0" />
-                    <span className="flex-1 truncate">{s.label}</span>
-                    {n !== undefined && n > 0 && <span className="num text-[11.5px] text-muted-foreground">{fmtInt(n)}</span>}
-                  </a>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
+        <SidebarGroup key={g.label}>
+          <SidebarGroupLabel>{g.label}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {g.items.map((s) => {
+                const Icon = s.icon
+                const n = counts[s.id]
+                return (
+                  <SidebarMenuItem key={s.id}>
+                    <SidebarMenuButton
+                      isActive={s.id === screen}
+                      tooltip={s.label}
+                      render={<a href={hashFor(s.id)} aria-current={s.id === screen ? "page" : undefined} />}
+                      onClick={(e) => { e.preventDefault(); go(s.id); setOpenMobile(false) }}
+                    >
+                      <Icon />
+                      <span>{s.label}</span>
+                    </SidebarMenuButton>
+                    {n !== undefined && n > 0 && <SidebarMenuBadge className="num">{fmtInt(n)}</SidebarMenuBadge>}
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       ))}
-    </div>
+    </>
   )
 }
 
-export default function App() {
-  const [route, setRoute] = useState(parseHash)
-  const [navOpen, setNavOpen] = useState(false)
-  const { summary, exceptions, cash, error, loading, reload } = useRun()
+function RunMenu() {
+  const { summary, cash, reload, loading } = useRun()
+  const period = cash ? `${fmtDate(cash.period.from)} to ${fmtDate(cash.period.to)}` : "Quarter to 31 Dec 2026"
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}
+      >
+        <div className="grid min-w-0 flex-1 text-left leading-tight">
+          <span className="truncate text-[13px] font-medium">Quarter close, Dec 2026</span>
+          <span className="id truncate text-[11px] text-muted-foreground">{summary?.run_id ?? "loading run"}</span>
+        </div>
+        <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Current run</DropdownMenuLabel>
+          <div className="space-y-1 px-2 pb-2 text-[12px]">
+            <div className="flex justify-between gap-3"><span className="text-muted-foreground">Period</span><span className="num truncate">{period}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-muted-foreground">Data</span><span className="id truncate">{summary?.data ?? "—"}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-muted-foreground">Model layer</span><span>{summary ? (summary.offline ? "Offline rules" : "Bedrock") : "—"}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-muted-foreground">Policy</span><span className="id truncate" title={summary?.policy_hash}>{summary?.policy_hash.slice(0, 12) ?? "—"}</span></div>
+          </div>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => void reload()} disabled={loading}>
+          <RefreshCw className={cn(loading && "animate-spin")} />Reload the run
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => { window.location.hash = "#/" }}>
+          <FileText />About LedgeClose
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function Shell({ route, go }: { route: Route; go: Go }) {
+  const { exceptions, cash, error } = useRun()
   const { resolvedTheme, setTheme } = useTheme()
-
-  useEffect(() => {
-    const on = () => setRoute(parseHash())
-    window.addEventListener("hashchange", on)
-    return () => window.removeEventListener("hashchange", on)
-  }, [])
-  const go: Go = (id, params) => {
-    const h = hashFor(id, params)
-    if (window.location.hash !== h) window.location.hash = h
-    setRoute({ id, params: params ?? {} })
-    setNavOpen(false)
-    document.getElementById("main")?.scrollTo({ top: 0 })
-  }
+  const [palette, setPalette] = useState(false)
   const screen = route.id
-
   const counts: Partial<Record<ScreenId, number>> = {
     exceptions: exceptions?.holds.length,
     signoff: exceptions?.signoff_queue.length,
     intercompany: exceptions?.ic_exceptions.length,
     cash: cash ? cash.wrong : undefined,
   }
-  const period = cash ? `${fmtDate(cash.period.from)} – ${fmtDate(cash.period.to)}` : "1 Jul 2026 – 31 Dec 2026"
-  const periodItems = [{ value: "current", label: period }]
+  const g = groupOf(screen)
+  const item = itemOf(screen)
 
-  const side = (
-    <>
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b px-4">
-        <Mark />
-        <div className="leading-tight">
-          <div className="text-[14px] font-semibold tracking-tight">LedgeClose</div>
-          <div className="text-[11px] text-muted-foreground">Group close</div>
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto"><Nav screen={screen} go={go} counts={counts} /></div>
-      <dl className="space-y-1.5 border-t p-4 text-[11.5px] text-muted-foreground">
-        <div className="flex justify-between"><dt>Model layer</dt><dd className="text-foreground">{summary ? (summary.offline ? "Offline" : "Bedrock") : "—"}</dd></div>
-        <div className="flex justify-between"><dt>Signed off</dt><dd className="num text-foreground">{fmtInt(summary?.signed_off)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Policy</dt><dd className="id truncate text-foreground" title={summary?.policy_hash}>{summary ? summary.policy_hash.slice(0, 10) : "—"}</dd></div>
-      </dl>
-    </>
-  )
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setPalette((p) => !p) }
+    }
+    window.addEventListener("keydown", on)
+    return () => window.removeEventListener("keydown", on)
+  }, [])
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
-      <nav className="hidden w-[224px] shrink-0 flex-col border-r bg-sidebar lg:flex" aria-label="Screens">{side}</nav>
-      <Sheet open={navOpen} onOpenChange={setNavOpen}>
-        <SheetContent side="left" className="w-[260px] gap-0 bg-sidebar p-0 data-[side=left]:sm:max-w-[260px]">
-          <SheetTitle className="sr-only">Screens</SheetTitle>
-          <nav className="flex h-full flex-col" aria-label="Screens">{side}</nav>
-        </SheetContent>
-      </Sheet>
+    <SidebarProvider>
+      <Sidebar collapsible="icon" aria-label="Screens">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" render={<a href="#/app" />} onClick={(e) => { e.preventDefault(); go("home") }} tooltip="LedgeClose">
+                <Mark className="size-8" />
+                <div className="grid leading-tight">
+                  <span className="text-[14px] font-semibold tracking-tight">LedgeClose</span>
+                  <span className="text-[11.5px] text-muted-foreground">Group close</span>
+                </div>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <NavMenu screen={screen} go={go} counts={counts} />
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu><SidebarMenuItem><RunMenu /></SidebarMenuItem></SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-card px-3 sm:px-5">
-          <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
-            <Menu className="size-4" />
-          </Button>
-          <div className="lg:hidden"><Mark /></div>
-          <Select items={periodItems} value="current">
-            <SelectTrigger size="sm" className="h-7 gap-2 text-[12.5px]" aria-label="Close period">
-              <CalendarRange className="size-3.5 text-muted-foreground" />
-              <SelectValue className="num" />
-            </SelectTrigger>
-            <SelectContent>
-              {periodItems.map((p) => <SelectItem key={p.value} value={p.value}><span className="num">{p.label}</span></SelectItem>)}
-            </SelectContent>
-          </Select>
-          <div className="hidden items-center gap-4 text-xs text-muted-foreground md:flex">
-            <span>Quarter end <span className="num text-foreground">31 Dec 2026</span></span>
-            <span>Data <span className="id text-foreground">{summary?.data ?? "—"}</span></span>
-            <span className="hidden xl:inline">Run <span className="id text-foreground">{summary?.run_id ?? "—"}</span></span>
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger render={<Button variant="ghost" size="icon-sm" onClick={() => void reload()} aria-label="Reload run" />}>
-                <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-              </TooltipTrigger>
-              <TooltipContent>Reload the current run</TooltipContent>
-            </Tooltip>
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-6">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" />
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              <BreadcrumbItem className="hidden sm:inline-flex">
+                <BreadcrumbLink href="#/app" onClick={(e) => { e.preventDefault(); go("home") }}>{g.label}</BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="hidden sm:inline-flex" />
+              <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{item.label}</BreadcrumbPage></BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button variant="outline" size="sm" className="hidden w-56 justify-start gap-2 text-muted-foreground md:inline-flex" onClick={() => setPalette(true)}>
+              <Search className="size-3.5" />
+              <span className="flex-1 text-left">Find an invoice or order</span>
+              <kbd className="rounded border bg-muted px-1.5 font-mono text-[10.5px]">⌘K</kbd>
+            </Button>
+            <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Find an invoice or order" onClick={() => setPalette(true)}>
+              <Search className="size-4" />
+            </Button>
             <Tooltip>
               <TooltipTrigger
                 render={<Button variant="ghost" size="icon-sm" aria-label="Toggle dark theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} />}
@@ -190,28 +194,51 @@ export default function App() {
           </div>
         </header>
 
-        <main id="main" className="min-h-0 flex-1 overflow-y-auto" tabIndex={-1}>
+        <div id="main" className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {error && (
-            <div className="mx-3 mt-4 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive sm:mx-5">
+            <div className="mb-6 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
               Could not read the run: {error}. Check the server is running, then reload.
             </div>
           )}
-          <div className="mx-auto max-w-[1480px] px-3 py-4 sm:px-5 sm:py-5">
-            <Suspense fallback={<div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-80" /></div>}>
-              {screen === "overview" && <Overview go={go} />}
-              {screen === "checklist" && <Checklist go={go} />}
-              {screen === "cash" && <CashClose go={go} params={route.params} />}
-              {screen === "recon" && <Recon go={go} params={route.params} />}
-              {screen === "exceptions" && <ExceptionsScreen />}
-              {screen === "signoff" && <Signoff />}
-              {screen === "guard" && <Guard go={go} />}
-              {screen === "intercompany" && <IntercompanyScreen />}
-              {screen === "run" && <RunScreen />}
-              {screen === "policy" && <PolicyScreen />}
-            </Suspense>
-          </div>
-        </main>
-      </div>
-    </div>
+          <Suspense fallback={<div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-80" /></div>}>
+            {screen === "home" && <HomeScreen go={go} />}
+            {screen === "overview" && <Overview go={go} />}
+            {screen === "checklist" && <Checklist go={go} />}
+            {screen === "cash" && <CashClose go={go} params={route.params} />}
+            {screen === "recon" && <Recon go={go} params={route.params} />}
+            {screen === "exceptions" && <ExceptionsScreen params={route.params} />}
+            {screen === "signoff" && <Signoff />}
+            {screen === "guard" && <Guard go={go} />}
+            {screen === "intercompany" && <IntercompanyScreen />}
+            {screen === "run" && <RunScreen />}
+            {screen === "policy" && <PolicyScreen />}
+          </Suspense>
+        </div>
+      </SidebarInset>
+      <CommandPalette open={palette} onOpenChange={setPalette} go={go} />
+    </SidebarProvider>
   )
+}
+
+export default function App() {
+  const [route, setRoute] = useState(parseHash)
+  useEffect(() => {
+    const on = () => setRoute(parseHash())
+    window.addEventListener("hashchange", on)
+    return () => window.removeEventListener("hashchange", on)
+  }, [])
+  const go: Go = (id, params) => {
+    const h = hashFor(id, params)
+    if (window.location.hash !== h) window.location.hash = h
+    setRoute({ view: "app", id, params: params ?? {} })
+    window.scrollTo({ top: 0 })
+  }
+  if (route.view === "landing") {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+        <Landing />
+      </Suspense>
+    )
+  }
+  return <Shell route={route} go={go} />
 }

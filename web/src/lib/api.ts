@@ -167,9 +167,21 @@ export type ForceResult = {
   paid: boolean
 }
 
+/** AgentCore Evaluations scores of a model sentence; null when offline or the evaluators failed. */
+export type Evaluation = {
+  "Builtin.Faithfulness"?: number
+  "Builtin.Correctness"?: number
+  labels?: Record<string, string | null>
+  explanations?: Record<string, string | null>
+  errors?: Record<string, string>
+  latency_ms?: number
+  cost_usd?: number
+} | null
+
 export type Explain = {
   invoice_id: string; run_id: string; text: string; source: "model" | "template"; model: string | null
   error: string | null; cost_usd: number; latency_ms: number; input_tokens: number; output_tokens: number; cached: boolean
+  evaluation?: Evaluation
 }
 export type Policy = { policy_hash: string; path: string; text: string }
 export type Dataset = { data_dir: string; invoices: number; labelled: boolean }
@@ -193,10 +205,30 @@ export type CashSummary = {
   by_source: {
     source: string; kind: SourceKind; expected: number; received: number; matched_pct: number
     missing_files: number; late_files: number; duplicates: number
+    /** Business days whose file is missing or late (the API sends these lists; counts are derived from them). */
+    missing_dates: string[]; late_dates: string[]
   }[]
   by_reason: { reason: string; count: number; amount: number }[]
   cost_usd: number
   model_calls: number
+}
+
+type RawSource = Omit<CashSummary["by_source"][number], "missing_files" | "late_files" | "missing_dates" | "late_dates"> & {
+  missing_files: number | string[] | null; late_files: number | string[] | null
+}
+const asDates = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
+const asCount = (v: unknown): number => (Array.isArray(v) ? v.length : typeof v === "number" && Number.isFinite(v) ? v : 0)
+
+/** The API lists the missing and late file dates per source; screens count them. Never let a list reach arithmetic. */
+function normalizeCash(c: CashSummary): CashSummary {
+  return {
+    ...c,
+    by_source: (c.by_source as unknown as RawSource[]).map((x) => ({
+      ...x,
+      missing_files: asCount(x.missing_files), late_files: asCount(x.late_files), duplicates: asCount(x.duplicates),
+      missing_dates: asDates(x.missing_files), late_dates: asDates(x.late_files),
+    })),
+  }
 }
 
 export type CashExceptionRow = {
@@ -223,7 +255,7 @@ export type CashRecon = {
     actual: number | null; diff: number | null; status: string; ref: string | null
   }[]
 }
-export type CashExplain = { text: string; model: string | null; cost_usd: number; latency_ms: number; source: "model" | "template" }
+export type CashExplain = { text: string; model: string | null; cost_usd: number; latency_ms: number; source: "model" | "template"; evaluation?: Evaluation }
 
 /** The endpoint exists but the cash close has not produced output yet, or the server predates it. */
 export class NotRunError extends Error {
@@ -278,7 +310,7 @@ export const api = {
     request<{ run: Record<string, unknown>; summary: Summary }>("/api/run", { method: "POST", body: JSON.stringify({ data_dir }) }),
 
   cash: {
-    summary: () => request<CashSummary>("/api/cash/summary"),
+    summary: () => request<CashSummary>("/api/cash/summary").then(normalizeCash),
     exceptions: (f: { status?: "wrong" | "pending"; reason?: string; source?: string; day?: string; limit?: number; offset?: number }) =>
       request<CashExceptions>(`/api/cash/exceptions${qs(f)}`),
     order: (id: string) => request<CashOrder>(`/api/cash/order/${encodeURIComponent(id)}`),

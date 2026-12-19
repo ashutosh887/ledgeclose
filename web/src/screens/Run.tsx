@@ -87,7 +87,7 @@ export default function RunScreen() {
   return (
     <>
     <PageHeader title="Run on new data" meta="Close any folder under data/ with the same skills, guard and trace, and compare it with the run on screen." />
-    <div className="grid gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <div className="grid min-w-0 content-start gap-4 xl:col-span-5">
         <Panel title="Close a folder">
           <div className="space-y-3">

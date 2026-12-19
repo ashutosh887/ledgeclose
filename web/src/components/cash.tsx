@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { StatusPill, ToneMark, type Tone } from "@/components/bits"
+import { EvalScores } from "@/components/EvalScores"
 
 export const CASH_TONE: Record<CashStatus, Tone> = { closed: "done", pending: "open", wrong: "blocked" }
 const HOP_TONE: Record<HopStatus, Tone> = { ok: "done", missing: "blocked", mismatch: "blocked", pending: "open", duplicate: "open" }
@@ -21,7 +22,7 @@ export function CashStatusPill({ status }: { status: CashStatus | string }) {
 /** Shown when /api/cash/* answers 404. No numbers are made up to fill the space. */
 export function CashNotRun({ go, what = "Cash close" }: { go: Go; what?: string }) {
   return (
-    <section className="rounded-md border border-dashed bg-card px-6 py-12 text-center">
+    <section className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
       <div className="mx-auto max-w-md space-y-2">
         <h2 className="text-[15px] font-semibold">{what === "Cash close" ? "Cash close has not run yet" : `${what}: cash close has not run yet`}</h2>
         <p className="text-[13px] leading-5 text-muted-foreground">
@@ -75,12 +76,12 @@ export function OrderSheet({ orderId, onClose }: { orderId: string | null; onClo
           </SheetDescription>
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-4 px-5 py-4">
+          <div className="space-y-5 px-5 py-5 sm:px-6">
             {err && <p className="text-sm text-destructive">{err}</p>}
             {!order && !err && <div className="space-y-3"><Skeleton className="h-16" /><Skeleton className="h-72" /></div>}
             {order && (
               <>
-                <div className="rounded-md bg-muted/60 p-3">
+                <div className="rounded-lg bg-muted/60 p-4">
                   <div className="mb-1 text-[12px] font-medium">Why, in plain words</div>
                   <p className="text-[13px] leading-5">{order.explanation || "No exception on this order."}</p>
                   {order.reasons.length > 0 && (
@@ -90,10 +91,10 @@ export function OrderSheet({ orderId, onClose }: { orderId: string | null; onClo
                   )}
                 </div>
 
-                <div className="rounded-md border p-3">
+                <div className="rounded-lg border p-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-[12px] font-medium">Explanation from the model</div>
-                    <Button variant="outline" size="xs" onClick={() => void ask()} disabled={aiBusy || !!ai}>
+                    <Button variant="outline" size="sm" onClick={() => void ask()} disabled={aiBusy || !!ai}>
                       {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
                       {aiBusy ? "Asking" : ai ? "Answered" : "Ask the model"}
                     </Button>
@@ -107,6 +108,7 @@ export function OrderSheet({ orderId, onClose }: { orderId: string | null; onClo
                         <span>{fmtMs(ai.latency_ms)}</span>
                         <span>{fmtUSD(ai.cost_usd, 5)}</span>
                       </div>
+                      <EvalScores evaluation={ai.evaluation} />
                     </>
                   )}
                 </div>

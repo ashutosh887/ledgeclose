@@ -1,31 +1,35 @@
 import type { KeyboardEvent, ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { codeInfo, SEVERITY_VAR, type Severity } from "@/lib/codes"
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
 
-/** A bordered section with a title row. Panels are the only container; no nested cards. */
+/** A titled card. Header holds the title and one line of context; the body holds the work. */
 export function Panel({
-  title, aside, children, className, bodyClassName, id,
-}: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string; id?: string }) {
+  title, aside, description, children, className, bodyClassName, id,
+}: { title?: ReactNode; aside?: ReactNode; description?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string; id?: string }) {
   return (
-    <section id={id} className={cn("min-w-0 rounded-md border bg-card text-card-foreground", className)}>
+    <Card id={id} className={cn("min-w-0 gap-0 py-0", className)}>
       {(title || aside) && (
-        <header className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b px-4 py-2">
-          <h2 className="text-[13px] font-semibold tracking-tight">{title}</h2>
+        <div data-slot="card-header" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3.5 sm:px-6">
+          <div className="min-w-0">
+            <CardTitle className="text-[14px] font-semibold tracking-tight">{title}</CardTitle>
+            {description && <CardDescription className="mt-0.5 text-[12.5px]">{description}</CardDescription>}
+          </div>
           {aside && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{aside}</div>}
-        </header>
+        </div>
       )}
-      <div className={cn("p-4", bodyClassName)}>{children}</div>
-    </section>
+      <CardContent className={cn("p-5 sm:p-6", bodyClassName)}>{children}</CardContent>
+    </Card>
   )
 }
 
 /** Title of the screen, one line of state, and the screen's own actions. */
 export function PageHeader({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-[20px] leading-7 font-semibold tracking-tight">{title}</h1>
-        {meta && <div className="mt-0.5 text-[12.5px] text-muted-foreground">{meta}</div>}
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0 max-w-3xl">
+        <h1 className="text-[24px] leading-8 font-semibold tracking-tight">{title}</h1>
+        {meta && <div className="mt-1 text-[13.5px] leading-6 text-muted-foreground">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -124,7 +128,7 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 /** One horizontal strip of figures, divided by rules, not boxed into cards. */
 export function FigureStrip({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("grid gap-px overflow-hidden rounded-md border bg-border", className)}>{children}</section>
+  return <section className={cn("grid gap-px overflow-hidden rounded-xl bg-border ring-1 ring-foreground/10", className)}>{children}</section>
 }
 
 export function Figure({
@@ -135,13 +139,13 @@ export function Figure({
     <Comp
       onClick={onClick}
       className={cn(
-        "flex min-w-0 flex-col items-start gap-0.5 bg-card px-4 py-3 text-left",
+        "flex min-w-0 flex-col items-start gap-1 bg-card px-5 py-4 text-left",
         onClick && "hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         className,
       )}
     >
-      <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">{tone && <ToneMark tone={tone} />}{label}</span>
-      <span className="num truncate text-[22px] leading-7 font-semibold tracking-tight">{value}</span>
+      <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{tone && <ToneMark tone={tone} />}{label}</span>
+      <span className="num max-w-full truncate text-[24px] leading-8 font-semibold tracking-tight">{value}</span>
       {sub && <span className="num max-w-full truncate text-[11.5px] text-muted-foreground">{sub}</span>}
     </Comp>
   )

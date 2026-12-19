@@ -54,7 +54,7 @@ export default function Overview({ go }: { go: Go }) {
   const { summary: s, breakdown: b, exceptions: ex, cash, cashNotRun } = useRun()
   const [byAmount, setByAmount] = useState<"count" | "amount">("count")
 
-  if (!s || !b) return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-20" /><Skeleton className="h-80" /></div>
+  if (!s || !b) return <div className="grid grid-cols-[minmax(0,1fr)] gap-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-20" /><Skeleton className="h-80" /></div>
 
   const tasks = buildChecklist(s, ex, cash, cashNotRun)
   const prog = progressOf(tasks)
@@ -84,14 +84,14 @@ export default function Overview({ go }: { go: Go }) {
   const period = cash ? `${fmtDate(cash.period.from)} to ${fmtDate(cash.period.to)}` : "1 Jul 2026 to 31 Dec 2026"
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
-        title="Close overview"
+        title="Close detail"
         meta={<>Period {period}{cash ? <>, cash snapshot {fmtDate(cash.period.snapshot)}</> : null}. Data <span className="id">{s.data}</span>, run <span className="id">{s.run_id}</span>.</>}
       />
 
       {/* Period header: progress of the close checklist and what stands in the way. */}
-      <section className="grid rounded-md border bg-card lg:grid-cols-[1.4fr_1fr]" aria-label="Close progress">
+      <section className="grid grid-cols-[minmax(0,1fr)] rounded-xl bg-card ring-1 ring-foreground/10 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" aria-label="Close progress">
         <div className="space-y-3 p-4 sm:p-5 lg:border-r">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="num text-[34px] leading-none font-semibold tracking-tight">{prog.done}<span className="text-muted-foreground"> of {prog.total}</span></span>
@@ -133,7 +133,7 @@ export default function Overview({ go }: { go: Go }) {
       </section>
 
       {/* The close certificate: the three facts a controller must be able to sign. */}
-      <section className="grid rounded-md border bg-card md:grid-cols-2 xl:grid-cols-[1.05fr_1.35fr_1fr]" aria-label="Close certificate">
+      <section className="grid rounded-xl bg-card ring-1 ring-foreground/10 md:grid-cols-2 xl:grid-cols-[1.05fr_1.35fr_1fr]" aria-label="Close certificate">
         <div className="flex gap-5 border-b p-4 sm:p-5 md:border-r xl:border-b-0">
           <div className="num text-[56px] leading-[0.9] font-semibold tracking-tighter" style={{ color: verdictOk ? "var(--pay)" : "var(--deny)" }}>
             {s.wrong_payments ?? "—"}
@@ -186,17 +186,16 @@ export default function Overview({ go }: { go: Go }) {
         </div>
       </section>
 
-      <FigureStrip className="grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">
+      <FigureStrip className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
         <Figure label="Invoices" value={fmtInt(s.invoices)} sub={s.data} />
         <Figure label="Paid" value={fmtINRShort(s.paid_amount)} sub={`${fmtInt(s.paid)} invoices`} tone="done" />
         <Figure label="Held" value={fmtInt(s.held)} sub="with a reason each" onClick={() => go("exceptions")} tone="open" />
         <Figure label="Waiting sign-off" value={fmtInt(s.asked)} sub={`${fmtInt(s.signed_off)} signed so far`} onClick={() => go("signoff")} tone="waiting" />
         <Figure label="Cost per invoice" value={fmtUSD(s.cost_usd_per_invoice, 4)} sub={`${fmtUSD(s.cost_usd_total, 4)} run total`} />
         <Figure label="Time per invoice" value={fmtMs(s.ms_per_invoice)} sub={s.wall_seconds !== null ? `${s.wall_seconds.toFixed(2)} s run` : undefined} />
-        <Figure label="Model calls" value={fmtInt(s.model_calls)} sub={s.offline ? "rules and templates" : "billed Bedrock calls"} className="col-span-2 sm:col-span-1" />
       </FigureStrip>
 
-      <div className="grid gap-4 xl:grid-cols-12">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
         <Panel
           className="xl:col-span-5"
           title="Holds by reason"

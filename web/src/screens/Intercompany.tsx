@@ -15,7 +15,7 @@ export default function IntercompanyScreen() {
   return (
     <>
     <PageHeader title="Intercompany" meta={<span className="num">{fmtInt(ic.nodes.length)} group companies, {fmtInt(ic.edges.length)} refs. Refs whose two sides agree are eliminated; the rest are held with a reason.</span>} />
-    <div className="grid gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-12">
       <Panel
         className="xl:col-span-7"
         title="Who owes whom inside the group"

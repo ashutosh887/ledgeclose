@@ -26,7 +26,7 @@ export default function Checklist({ go }: { go: Go }) {
   const shown = tasks.filter((t) => filter === "all" || (filter === "open" ? isOpen(t) : t.tone === "done"))
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Checklist"
         meta={<span className="num">{prog.done} of {prog.total} tasks done. Status comes from the run itself; a task closes when its figures do.</span>}
@@ -91,7 +91,7 @@ export default function Checklist({ go }: { go: Go }) {
         {!shown.length && <Empty>No task matches this filter.</Empty>}
       </Panel>
 
-      <div className="grid items-start gap-4 xl:grid-cols-12">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-12">
         <Panel className="xl:col-span-7" bodyClassName="p-0" title="Companies" aside={<span className="num">{fmtInt(b.by_company.length)} entities in the group</span>}>
           <Table className="text-[13px]">
             <TableHeader>

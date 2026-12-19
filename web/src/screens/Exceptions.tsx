@@ -14,14 +14,14 @@ import { TraceSheet } from "@/components/TraceSheet"
 const ALL = "__all"
 type SortKey = "invoice_id" | "amount" | "severity"
 
-export default function ExceptionsScreen() {
+export default function ExceptionsScreen({ params = {} }: { params?: Record<string, string> }) {
   const { exceptions: ex } = useRun()
   const [code, setCode] = useState(ALL)
   const [company, setCompany] = useState(ALL)
   const [sev, setSev] = useState<Severity | typeof ALL>(ALL)
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "severity", desc: false })
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(params.open ?? null)
 
   const rows = useMemo(() => {
     if (!ex) return []
@@ -69,15 +69,15 @@ export default function ExceptionsScreen() {
   )
 
   return (
-    <div className="grid gap-4">
-      <PageHeader title="Exceptions" meta={<span className="num">{fmtInt(ex.holds.length)} invoices held from payment, each with its reasons and a full trace. Arrow keys move, Enter opens the trace.</span>} />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <PageHeader title="Exceptions" meta={<span className="num">{fmtInt(ex.holds.length)} invoices held from payment. Open one to see why, the full trace and the guard's answer.</span>} />
       <div className="flex flex-wrap items-center gap-2">
         {SEVERITY_ORDER.map((s) => (
           <button
             key={s}
             onClick={() => setSev(sev === s ? ALL : s)}
             aria-pressed={sev === s}
-            className={`rounded-md border bg-card px-3 py-1.5 text-left ${sev === s ? "ring-2 ring-ring" : "hover:bg-muted/50"}`}
+            className={`rounded-lg border bg-card px-3 py-2 text-left ${sev === s ? "ring-2 ring-ring" : "hover:bg-muted/50"}`}
           >
             <SeverityBadge severity={s}>{SEVERITY_LABEL[s]}</SeverityBadge>
             <span className="num ml-2 text-[15px] font-semibold">{fmtInt(sevCounts[s])}</span>
@@ -126,11 +126,9 @@ export default function ExceptionsScreen() {
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
               <TableRow className="hover:bg-transparent">
                 <SortHead k="invoice_id">Invoice</SortHead>
-                <TableHead>Company</TableHead>
-                <TableHead>Vendor</TableHead>
+                <TableHead className="hidden sm:table-cell">Company</TableHead>
                 <SortHead k="amount" right>Amount</SortHead>
                 <SortHead k="severity">Reasons</SortHead>
-                <TableHead className="w-[38%] min-w-[280px]">Explanation</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -142,17 +140,16 @@ export default function ExceptionsScreen() {
                   tabIndex={0}
                   className={`${rowClass} align-top`}
                 >
-                  <TableCell className="id font-medium">{h.invoice_id}</TableCell>
-                  <TableCell className="id">{h.company_id || "—"}</TableCell>
-                  <TableCell className="id">{h.vendor_id || "—"}</TableCell>
+                  <TableCell className="py-3">
+                    <span className="id block font-medium">{h.invoice_id}</span>
+                    <span className="id block text-[11.5px] text-muted-foreground">from {h.vendor_id || "unknown vendor"}</span>
+                  </TableCell>
+                  <TableCell className="id hidden sm:table-cell">{h.company_id || "—"}</TableCell>
                   <TableCell className="num text-right whitespace-nowrap">
                     {h.amt === null ? <span className="text-muted-foreground" title={h.amount}>unreadable</span> : fmtINR(h.amt, true)}
                   </TableCell>
                   <TableCell>
-                    <div className="flex max-w-[260px] flex-wrap gap-1">{h.codeList.map((c) => <ReasonBadge key={c} code={c} />)}</div>
-                  </TableCell>
-                  <TableCell className="max-w-0 text-muted-foreground">
-                    <p className="line-clamp-2 text-[12.5px] leading-[18px] whitespace-normal">{h.explanation}</p>
+                    <div className="flex min-w-[160px] max-w-[340px] flex-wrap gap-1">{h.codeList.map((c) => <ReasonBadge key={c} code={c} />)}</div>
                   </TableCell>
                 </TableRow>
               ))}

@@ -6,6 +6,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DecisionBadge, ReasonBadge, Verdict } from "@/components/bits"
+import { Button } from "@/components/ui/button"
+import { EvalScores } from "@/components/EvalScores"
+import { Loader2, Sparkles } from "lucide-react"
 
 type Tone = "pass" | "fail" | "neutral" | "warn"
 
@@ -117,7 +120,7 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
   return (
     <Sheet open={!!invoiceId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
-        <SheetHeader className="border-b px-5 py-4">
+        <SheetHeader className="border-b px-5 py-4 sm:px-6">
           <SheetTitle className="flex flex-wrap items-center gap-3 pr-8">
             <span className="id text-[15px]">{invoiceId}</span>
             <DecisionBadge decision={trace?.decision?.decision} />
@@ -135,29 +138,26 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
           </SheetDescription>
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-4 px-5 py-4">
+          <div className="space-y-5 px-5 py-5 sm:px-6">
             {err && <p className="text-sm text-destructive">{err}</p>}
             {!trace && !err && <div className="space-y-3"><Skeleton className="h-16" /><Skeleton className="h-64" /></div>}
             {trace && (
               <>
                 {(explanation || ex?.explanation) && (
-                  <div className="rounded-md bg-muted/60 p-3">
+                  <div className="rounded-lg bg-muted/60 p-4">
                     <div className="mb-1 text-[12px] font-medium">Why, in plain words</div>
                     <p className="text-[13px] leading-5">{explanation || ex?.explanation}</p>
                     {ex && <div className="mt-2 flex flex-wrap gap-1">{splitCodes(ex.codes).map((c) => <ReasonBadge key={c} code={c} />)}</div>}
                   </div>
                 )}
                 {ex && (
-                  <div className="rounded-md border p-3">
+                  <div className="rounded-lg border p-4">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="text-[12px] font-medium">Explanation from Claude Opus 5.5</div>
-                      <button
-                        onClick={askModel}
-                        disabled={aiBusy || !!ai}
-                        className="rounded-md border px-2.5 py-1 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
-                      >
-                        {aiBusy ? "Asking..." : ai ? "Done" : "Ask the model"}
-                      </button>
+                      <div className="text-[13px] font-medium">Explanation from Claude Opus 5.5</div>
+                      <Button variant="outline" size="sm" onClick={() => void askModel()} disabled={aiBusy || !!ai}>
+                        {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                        {aiBusy ? "Asking" : ai ? "Answered" : "Ask the model"}
+                      </Button>
                     </div>
                     {aiErr && <p className="mt-2 text-[12px] text-destructive">{aiErr}</p>}
                     {ai && (
@@ -170,6 +170,7 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
                           <span>{ai.input_tokens} in / {ai.output_tokens} out tokens</span>
                           <span>numbers checked against the facts</span>
                         </div>
+                        <EvalScores evaluation={ai.evaluation} />
                       </>
                     )}
                   </div>

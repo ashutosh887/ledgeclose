@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dot, Empty, Figure, FigureStrip, Meter, PageHeader, Panel, rowClass, rowKeys, Segmented, StackBar } from "@/components/bits"
 import { CashError, CashNotRun, OrderSheet } from "@/components/cash"
 
@@ -110,7 +112,8 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
   const [source, setSource] = useState<string | null>(params.source ?? null)
   const [reason, setReason] = useState<string | null>(params.reason ?? null)
   const [page, setPage] = useState(0)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(params.order ?? null)
+  const [tab, setTab] = useState<string>(params.order || params.day || params.reason || params.status ? "orders" : "days")
 
   const ex = useCash(
     (api) => api.exceptions({ status, day: day ?? undefined, source: source ?? undefined, reason: reason ?? undefined, limit: PAGE, offset: page * PAGE }),
@@ -123,7 +126,7 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
     return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-80" /></div>
   }
 
-  const setF = (f: () => void) => { f(); setPage(0) }
+  const setF = (f: () => void) => { f(); setPage(0); setTab("orders") }
   const filters = [
     day && { k: "day", label: `Day ${fmtDay(day)}`, clear: () => setF(() => setDay(null)) },
     source && { k: "source", label: source, clear: () => setF(() => setSource(null)) },
@@ -137,23 +140,30 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
   const totalPages = ex.data ? Math.max(1, Math.ceil(ex.data.total / PAGE)) : 1
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Cash close"
-        meta={<span className="num">Orders from {fmtDate(c.period.from)} to {fmtDate(c.period.to)}, snapshot {fmtDate(c.period.snapshot)}. Each order is followed from sale to bank credit.</span>}
+        meta={<span className="num">Orders from {fmtDate(c.period.from)} to {fmtDate(c.period.to)}, snapshot {fmtDate(c.period.snapshot)}. Each order is followed from sale to bank credit. {fmtInt(c.model_calls)} model calls, {fmtUSD(c.cost_usd, 4)}.</span>}
         actions={<Button size="sm" variant="outline" onClick={() => go("recon")}>Open reconciliations</Button>}
       />
 
-      <FigureStrip className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
+      <FigureStrip className="grid-cols-2 lg:grid-cols-4">
         <Figure label="Orders" value={fmtInt(c.orders)} sub={`${closedPct.toFixed(1)}% closed`} />
         <Figure label="Closed" value={fmtInt(c.closed)} sub={fmtINRShort(c.amount.closed)} tone="done" />
         <Figure label="Pending" value={fmtInt(c.pending)} sub={`${fmtINRShort(c.amount.pending)} not yet in bank`} tone="open" onClick={() => setF(() => setStatus("pending"))} />
         <Figure label="Wrong" value={fmtInt(c.wrong)} sub={`${fmtINRShort(c.amount.wrong)} received differs`} tone="blocked" onClick={() => setF(() => setStatus("wrong"))} />
-        <Figure label="Model calls" value={fmtInt(c.model_calls)} sub="this cash run" />
-        <Figure label="Cost" value={fmtUSD(c.cost_usd, 4)} sub={c.orders ? `${fmtUSD(c.cost_usd / c.orders, 6)} per order` : undefined} />
       </FigureStrip>
 
-      <div className="grid items-start gap-4 xl:grid-cols-12">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as string)} className="gap-4">
+        <div className="-mx-4 min-w-0 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <TabsList>
+            <TabsTrigger value="days">Days and channels</TabsTrigger>
+            <TabsTrigger value="sources">Sources<Badge variant="secondary" className="num ml-1">{c.by_source.length}</Badge></TabsTrigger>
+            <TabsTrigger value="orders">Orders not closed<Badge variant="secondary" className="num ml-1">{fmtInt(c.pending + c.wrong)}</Badge></TabsTrigger>
+          </TabsList>
+        </div>
+      <TabsContent value="days">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-12">
         <Panel className="xl:col-span-8" title="Business days" aside={<span>Closed when every order of the day reached the bank with the right amount</span>}>
           <Calendar days={c.by_day} selected={day} onPick={(d) => setF(() => setDay(d))} />
         </Panel>
@@ -194,20 +204,18 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
           <p className="mt-4 text-[11.5px] leading-4 text-muted-foreground">Bars show orders not closed, scaled to the channel with the most. Web is the online store; COCO stores are company owned, FOFO stores franchise owned.</p>
         </Panel>
       </div>
+      </TabsContent>
 
-      <Panel bodyClassName="p-0" title="By source" aside={<span>Expected from the orders against what the source reports received. Click a source to reconcile it.</span>}>
+      <TabsContent value="sources">
+      <Panel bodyClassName="p-0" title="By source" description="Expected from the orders against what each source reports received. Open a source to reconcile it.">
         <Table className="text-[13px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>Source</TableHead>
-              <TableHead>Kind</TableHead>
+              <TableHead className="pl-5 sm:pl-6">Source</TableHead>
               <TableHead className="text-right">Expected</TableHead>
               <TableHead className="text-right">Received</TableHead>
-              <TableHead className="text-right">Difference</TableHead>
               <TableHead className="min-w-[140px]">Matched</TableHead>
-              <TableHead className="text-right">Missing files</TableHead>
-              <TableHead className="text-right">Late files</TableHead>
-              <TableHead className="text-right">Duplicates</TableHead>
+              <TableHead className="pr-5 sm:pr-6">File issues</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -216,29 +224,35 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
               const goRecon = () => go("recon", { source: x.source })
               return (
                 <TableRow key={x.source} tabIndex={0} onClick={goRecon} onKeyDown={rowKeys(goRecon)} className={rowClass}>
-                  <TableCell className="font-medium">{x.source}</TableCell>
-                  <TableCell className="text-muted-foreground">{KIND_LABEL[x.kind] ?? x.kind}</TableCell>
+                  <TableCell className="py-3 pl-5 sm:pl-6"><span className="block font-medium">{x.source}</span><span className="block text-[11.5px] text-muted-foreground">{KIND_LABEL[x.kind] ?? x.kind}</span></TableCell>
                   <TableCell className="num text-right">{fmtINR(x.expected)}</TableCell>
-                  <TableCell className="num text-right">{fmtINR(x.received)}</TableCell>
-                  <TableCell className="num text-right" style={{ color: Math.abs(diff) >= 1 ? "var(--deny)" : undefined }}>{fmtDiff(diff)}</TableCell>
+                  <TableCell className="num text-right">{fmtINR(x.received)}{Math.abs(diff) >= 1 && <span className="block text-[11.5px] text-[var(--deny)]">{fmtDiff(diff)}</span>}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <Meter pct={x.matched_pct} color={x.matched_pct >= 99 ? "var(--pay)" : x.matched_pct >= 95 ? "var(--hold)" : "var(--deny)"} className="w-20" />
                       <span className="num text-[12px]">{fmtPct(x.matched_pct)}</span>
                     </div>
                   </TableCell>
-                  <TableCell className={cn("num text-right", x.missing_files ? "font-medium text-[var(--deny)]" : "text-muted-foreground")}>{fmtInt(x.missing_files)}</TableCell>
-                  <TableCell className={cn("num text-right", x.late_files ? "text-[var(--hold)]" : "text-muted-foreground")}>{fmtInt(x.late_files)}</TableCell>
-                  <TableCell className={cn("num text-right", x.duplicates ? "text-[var(--hold)]" : "text-muted-foreground")}>{fmtInt(x.duplicates)}</TableCell>
+                  <TableCell className="num pr-5 text-[12.5px] whitespace-nowrap sm:pr-6">
+                    {!x.missing_files && !x.late_files && !x.duplicates ? <span className="text-muted-foreground">None</span> : (
+                      <span className="flex flex-wrap gap-x-2">
+                        {x.missing_files > 0 && <span className="font-medium text-[var(--deny)]">{fmtInt(x.missing_files)} missing</span>}
+                        {x.late_files > 0 && <span className="text-[var(--hold)]">{fmtInt(x.late_files)} late</span>}
+                        {x.duplicates > 0 && <span className="text-[var(--hold)]">{fmtInt(x.duplicates)} duplicate</span>}
+                      </span>
+                    )}
+                  </TableCell>
                 </TableRow>
               )
             })}
           </TableBody>
         </Table>
       </Panel>
+      </TabsContent>
 
-      <div className="grid items-start gap-4 xl:grid-cols-12">
-        <Panel className="xl:col-span-3" title="Why orders are not closed" aside={<span>Click to filter</span>}>
+      <TabsContent value="orders">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-12">
+        <Panel className="xl:col-span-4" title="Why orders are not closed" aside={<span>Click to filter</span>}>
           <ul className="space-y-1">
             {c.by_reason.map((r) => {
               const on = reason === r.reason
@@ -263,7 +277,7 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
         </Panel>
 
         <Panel
-          className="xl:col-span-9"
+          className="xl:col-span-8"
           bodyClassName="p-0"
           title={<span className="num">{ex.data ? fmtInt(ex.data.total) : "…"} {status} orders</span>}
           aside={
@@ -285,27 +299,19 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
                 <Table className="text-[13px]">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Order</TableHead>
+                      <TableHead className="pl-5 sm:pl-6">Order</TableHead>
                       <TableHead>Day</TableHead>
-                      <TableHead>Source</TableHead>
-                      <TableHead className="text-right">Expected</TableHead>
-                      <TableHead className="text-right">Received</TableHead>
-                      <TableHead className="text-right">Difference</TableHead>
                       <TableHead>Reason</TableHead>
-                      <TableHead className="w-[32%] min-w-[200px]">Explanation</TableHead>
+                      <TableHead className="pr-5 text-right sm:pr-6">Difference</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {ex.data.rows.map((r) => (
                       <TableRow key={r.order_id} tabIndex={0} onClick={() => setOpen(r.order_id)} onKeyDown={rowKeys(() => setOpen(r.order_id))} className={cn(rowClass, "align-top")}>
-                        <TableCell className="id font-medium">{r.order_id}</TableCell>
+                        <TableCell className="py-3 pl-5 sm:pl-6"><span className="id block font-medium">{r.order_id}</span><span className="block text-[11.5px] text-muted-foreground">{r.source}, {r.channel}</span></TableCell>
                         <TableCell className="num whitespace-nowrap">{fmtDay(r.day)}</TableCell>
-                        <TableCell className="whitespace-nowrap">{r.source}<span className="block text-[11.5px] text-muted-foreground">{r.channel}</span></TableCell>
-                        <TableCell className="num text-right">{r.expected === null ? "—" : fmtINR(r.expected, true)}</TableCell>
-                        <TableCell className="num text-right">{r.actual === null ? <span className="text-muted-foreground">not received</span> : fmtINR(r.actual, true)}</TableCell>
-                        <TableCell className="num text-right font-medium" style={{ color: r.diff && Math.abs(r.diff) >= 0.005 ? "var(--deny)" : undefined }}>{fmtDiff(r.diff)}</TableCell>
                         <TableCell className="min-w-[120px] whitespace-normal">{reasonLabel(r.reason)}</TableCell>
-                        <TableCell className="max-w-0 text-muted-foreground"><p className="line-clamp-2 text-[12.5px] leading-[18px] whitespace-normal">{r.explanation}</p></TableCell>
+                        <TableCell className="num pr-5 text-right font-medium whitespace-nowrap sm:pr-6" style={{ color: r.diff && Math.abs(r.diff) >= 0.005 ? "var(--deny)" : undefined }}>{r.actual === null ? <span className="font-normal text-muted-foreground">not received</span> : fmtDiff(r.diff)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -325,6 +331,8 @@ export default function CashClose({ go, params }: { go: Go; params: Record<strin
           {ex.loading && !ex.data && <Skeleton className="m-4 h-64" />}
         </Panel>
       </div>
+      </TabsContent>
+      </Tabs>
       <OrderSheet orderId={open} onClose={() => setOpen(null)} />
     </div>
   )

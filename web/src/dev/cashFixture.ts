@@ -8,7 +8,7 @@ import type { CashExceptions, CashExplain, CashOrder, CashRecon, CashSummary, Re
 let seed = 7
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 
-const sources: CashSummary["by_source"] = [
+const sources: CashSummary["by_source"] = ([
   { source: "Razorpay", kind: "pg", expected: 41_82_33_120, received: 41_60_12_904, matched_pct: 98.6, missing_files: 1, late_files: 3, duplicates: 2 },
   { source: "PayU", kind: "pg", expected: 12_04_55_300, received: 11_99_80_010, matched_pct: 97.9, missing_files: 0, late_files: 1, duplicates: 0 },
   { source: "Paytm", kind: "pg", expected: 6_33_10_450, received: 6_10_02_115, matched_pct: 94.1, missing_files: 2, late_files: 0, duplicates: 1 },
@@ -17,7 +17,7 @@ const sources: CashSummary["by_source"] = [
   { source: "Store cash", kind: "store", expected: 18_45_70_000, received: 18_21_05_400, matched_pct: 97.4, missing_files: 3, late_files: 0, duplicates: 0 },
   { source: "Insurance claims", kind: "insurance", expected: 1_10_20_000, received: 92_40_000, matched_pct: 83.8, missing_files: 1, late_files: 0, duplicates: 0 },
   { source: "HDFC Bank", kind: "bank", expected: 92_76_36_000, received: 91_93_51_000, matched_pct: 99.1, missing_files: 0, late_files: 1, duplicates: 0 },
-]
+] as Omit<CashSummary["by_source"][number], "missing_dates" | "late_dates">[]).map((x) => ({ ...x, missing_dates: [], late_dates: [] }))
 
 const days: CashSummary["by_day"] = []
 for (let d = new Date("2026-07-01T00:00:00Z"); d <= new Date("2026-12-19T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) {

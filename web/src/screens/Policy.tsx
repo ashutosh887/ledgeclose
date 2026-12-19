@@ -16,13 +16,13 @@ export default function PolicyScreen() {
   const rules = policy ? ruleIds(policy.text) : []
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Policy"
         meta={policy ? <>Cedar pay policy at <span className="id">{policy.path}</span>. Every payment is decided by this file; its hash is written into each trace.</> : "Cedar pay policy"}
       />
       {err && <p className="text-sm text-destructive">Could not read the policy: {err}</p>}
-      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <div className="grid content-start gap-4">
           <Panel title="Fingerprint">
             {policy ? (
