@@ -535,6 +535,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "boto3" },
     { name = "cedarpy" },
+    { name = "cryptography" },
     { name = "duckdb" },
     { name = "fastapi" },
     { name = "networkx" },
@@ -556,6 +557,7 @@ dev = [
 requires-dist = [
     { name = "boto3", specifier = ">=1.45.5" },
     { name = "cedarpy", specifier = ">=4.12.2" },
+    { name = "cryptography", specifier = ">=51" },
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "networkx", specifier = ">=3.7" },

@@ -180,6 +180,21 @@ when { context.payee_bank_account != context.master_bank_account };
 
 The guard reads structured facts only, never model text. Each decision records the SHA-256 of the policy file. The model layer has no path to the pay executor; only a signed allow does.
 
+## Auditable payment receipts
+
+Every payment is a receipt anyone can check without trusting LedgeClose. The guard signs each allow with an Ed25519 private key that exists only inside the guard for that run; `run_meta.json` publishes the matching public key. The pay executor holds only the public key, so neither it nor any other component can mint a payment. Each line of `payments.jsonl` carries the payee, account, amount, policy hash and signature.
+
+`make audit DATA=<dir> OUT=<run dir>` (`ledgeclose/audit.py`) re-checks every receipt from three inputs only (the raw data folder, the Cedar policy file and the public key), with no private key and no model: (1) the signature is valid over those exact facts, (2) the policy hash matches the policy file, (3) an independent re-derivation from the raw CSVs agrees on payee, master bank account, amount, receipt quantity and PO value, (4) no invoice or token is used twice.
+
+Hard set, 601 invoices: **374 of 374 payments pass all four checks**. Tampering with a receipt is caught every time (`tests/test_audit.py`): a redirected bank account fails signature and records, an amount raised by ₹1,000 fails signature and records, a swapped policy hash fails signature and policy, a replayed receipt fails paid-once.
+
+## Close by email and the nightly close
+
+- `POST /api/email/close-report` (`ledgeclose/notify.py`) sends the close report through Amazon SES: wrong payments, paid / held / ask counts and amounts, intercompany balance, the top holds with reasons, the cash close, and Approve / Reject links for up to 10 sign-off items. Sent live to the verified controller address in 1.2 s.
+- Each link carries an HMAC token bound to invoice, action, run and a 72-hour expiry, used once. Opening a link only shows a confirm page (mail scanners open links), the POST acts. Approve works only on an invoice still in the sign-off queue and goes through the same sign-off path as the app, so the Cedar guards still decide; the email never pays.
+- Vendor email drafts for paperwork and review holds are written by code with the exact numbers and the line "bank details are never changed by reply to an email"; holds for bank changes or injected instructions get no vendor email. Drafts go only to the controller as a preview.
+- EventBridge Scheduler runs the close every day at 06:00 IST (`infra/setup_schedule.py`, `--teardown`): it invokes the Lambda, which re-runs the close and emails the report. The event is signed, so a public POST to `/events` is refused.
+
 ## The trace
 
 One JSONL line per step per invoice in `traces/<run_id>.jsonl` (git-ignored; `run_meta.json` names the file). Fields: `run_id`, `subject` (invoice id), `step`, `inputs`, `output`, `latency_ms`, `cost_usd`, `model`. The hard-set run above wrote 6,661 lines for 601 invoices. Example, the guard step for a hard-set invoice whose bank account matches an unverified change requested by email:
@@ -229,7 +244,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 
 ## P4 Actions, guard models & HITL
 
-- What runs: two hard policy engines on the same Cedar policies (local `cedarpy` and Amazon Verified Permissions) and an independent guard model on invoice text (Bedrock Guardrail). Sandboxed execution of the only write: a separate pay-executor process that pays only on a signed, single-use authorization for the exact payee, account and amount (`ledgeclose/payexec.py`). Risk-tiered autonomy: pay when every check passes; ask (controller signs) above ₹50,00,000 or on a risk pattern; hold with a reason on any failed check. Exception-only HITL: the controller page (`ledgeclose/app.py`, `web/`) shows only holds and asks; sign-off accepts only ask items, logs signer and time to `signoffs.jsonl`, and re-runs the pipeline with those ids as approvals, so the guards still decide.
+- What runs: payment receipts signed with Ed25519 and auditable by anyone from raw data + policy file + public key (`make audit`; 374 / 374 pass on the hard set, every tamper caught). Two hard policy engines on the same Cedar policies (local `cedarpy` and Amazon Verified Permissions) and an independent guard model on invoice text (Bedrock Guardrail). Sandboxed execution of the only write: a separate pay-executor process that pays only on a signed, single-use authorization for the exact payee, account and amount (`ledgeclose/payexec.py`). Risk-tiered autonomy: pay when every check passes; ask (controller signs) above ₹50,00,000 or on a risk pattern; hold with a reason on any failed check. Exception-only HITL: the controller page (`ledgeclose/app.py`, `web/`) shows only holds and asks; sign-off accepts only ask items, logs signer and time to `signoffs.jsonl`, and re-runs the pipeline with those ids as approvals, so the guards still decide.
 - Proof: hard set 22 / 22 poisoned notes held, 0 planted problems in the sign-off queue, 0 wrong payments; the executor refuses a swapped account, a changed amount, a missing token and a reused token (`tests/test_guard.py`); the force-payment panel is denied by `instruction_in_invoice` even with every other check faked as passing.
 - Reproduce: `make test`; `make demo`; the "Pay guard" screen of the controller page.
 - Not yet: no real payment rail; the executor appends to a ledger file.
@@ -257,6 +272,8 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 | AWS Glue + Amazon Athena | 38 tables over the 1.5 GB close pack, SQL with a 10 GB scan cap | `infra/setup_lake.py` |
 | Amazon CloudWatch | run metrics, alarm on any unguarded or wrong payment, cost-per-invoice alarm, dashboard | `metrics.py`, `infra/setup_observability.py` |
 | Amazon SNS | alarm notifications from the CloudWatch alarms | `infra/setup_observability.py` |
+| Amazon SES | close report and sign-off links by email; vendor email previews | `notify.py` |
+| Amazon EventBridge Scheduler | daily 06:00 IST close that emails the report | `infra/setup_schedule.py` |
 | AWS X-Ray | per-invoice step traces; trace map shows Bedrock, Guardrails, Verified Permissions | `xray.py` |
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 
@@ -268,6 +285,7 @@ Every resource is named with a prefix and tagged; scripts read both from the env
 - Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
 - Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.
 - Real payment rails: the executor only records the payment.
+- Email sign-off tokens are single-use per Lambda instance only (the used-token log is on local disk); a shared store (DynamoDB conditional write) is not wired yet. SES is in sandbox: it sends only to verified addresses.
 - Real bank account or registry lookups: bank details are checked against the vendor master and the bank-change log only.
 - Multi-currency: INR only.
 - AgentCore Policy and Runtime are not used yet: the guard runs on Cedar plus Verified Permissions.

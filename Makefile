@@ -25,6 +25,9 @@ MEMORY ?= out/memory.sqlite
 ingest:              ## PDF invoices to invoices.csv: make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset with the other files>
 	uv run python -m ledgeclose.ingest --pdfs $(PDFS) --out $(DATA)/invoices.csv --base $(BASE)
 
+audit:               ## audit a pay run from raw data + policy + the run's public key: make audit DATA=<dir> [OUT=out/run]
+	uv run python -m ledgeclose.audit --run $(OUT) --data $(DATA)
+
 run:                 ## run on new data: make run DATA=<dir> (remembers payments across runs in $(MEMORY))
 	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT) --memory $(MEMORY)
 

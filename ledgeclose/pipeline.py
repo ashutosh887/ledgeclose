@@ -260,7 +260,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
     mem.commit()
     meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
             "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
-            "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH}
+            "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH, "guard_public_key": guard.public_key_hex()}
     (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
     # the full close: GRNI accruals, AP journal, per-company trial balance, checklist, timeline, sealed exception list
     cl = close_books(c, decisions, exceptions, ic, meta, out)

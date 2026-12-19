@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import json
 import math
 import secrets
@@ -46,9 +49,11 @@ class GuardDecision:
     token: str = ""  # signed authorization, only on allow; the pay executor refuses a payment without it
 
 
-# Signing key for payment authorizations. Created per process, never written anywhere; handed only to
-# the pay executor process at spawn (signing_key_for_executor). Nothing else in the codebase can mint a token.
-_KEY = secrets.token_bytes(32)
+# Ed25519 key pair for payment authorizations. The private key is created per process and never written
+# anywhere: only this module can mint a token. The pay executor and any auditor get the PUBLIC key only
+# (public_key_hex), so they can check every authorization but cannot forge one.
+_SK = Ed25519PrivateKey.generate()
+_PK_HEX = _SK.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
 def _claim(invoice_id: str, vendor_id: str, account: str, amount_paise: int, nonce: str) -> bytes:
@@ -58,12 +63,17 @@ def _claim(invoice_id: str, vendor_id: str, account: str, amount_paise: int, non
 def _issue(ctx: dict) -> str:
     nonce = secrets.token_hex(8)
     amt = _to_paise(ctx["amount"], "amount")
-    sig = hmac.new(_KEY, _claim(ctx["invoice_id"], ctx["vendor_id"], ctx["master_bank_account"], amt, nonce), hashlib.sha256).hexdigest()
+    sig = _SK.sign(_claim(ctx["invoice_id"], ctx["vendor_id"], ctx["master_bank_account"], amt, nonce)).hex()
     return f"{nonce}.{sig}"
 
 
-def signing_key_for_executor() -> str:
-    return _KEY.hex()
+def public_key_hex() -> str:
+    """The guard's public key for this run: published in run_meta.json so anyone can audit the payments."""
+    return _PK_HEX
+
+
+# The executor receives only the public key; kept under the old name for callers.
+signing_key_for_executor = public_key_hex
 
 
 def policy_text() -> str:
