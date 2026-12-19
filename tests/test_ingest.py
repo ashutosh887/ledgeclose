@@ -183,3 +183,151 @@ def test_trace_records_cost_and_steps(pdf, tmp_path, monkeypatch):
     assert names == ["textract_analyze_expense", "map_rules", "map_model", "extraction_verdict"]
     assert steps[0]["cost_usd"] == ingest.TEXTRACT_USD_PER_PAGE and "list price" in steps[0]["output"]["price_basis"]
     assert steps[2]["cost_usd"] == 0.0003
+
+
+# ---------------------------------------------------------------- multi-page: asynchronous Textract
+def _two_page_pdf(tmp_path):
+    from reportlab.pdfgen import canvas
+    p = tmp_path / "hinv0002.pdf"
+    c = canvas.Canvas(str(p))
+    c.drawString(72, 720, "TAX INVOICE page 1")
+    c.showPage()
+    c.drawString(72, 720, "page 2: totals")
+    c.showPage()
+    c.save()
+    return p
+
+
+def _split(resp):
+    """The same invoice as Textract returns it for two pages: header on one expense document, totals on the next."""
+    doc = resp["ExpenseDocuments"][0]
+    head = [f for f in doc["SummaryFields"] if f["Type"]["Text"] in ("INVOICE_RECEIPT_ID", "INVOICE_RECEIPT_DATE", "PO_NUMBER",
+                                                                     "VENDOR_GST_NUMBER", "OTHER")]
+    tail = [f for f in doc["SummaryFields"] if f not in head]
+    return {"DocumentMetadata": {"Pages": 2}, "JobId": "job-1",
+            "ExpenseDocuments": [{"SummaryFields": head, "LineItemGroups": doc["LineItemGroups"], "Blocks": doc["Blocks"][:12]},
+                                 {"SummaryFields": tail, "LineItemGroups": [], "Blocks": doc["Blocks"][12:]}]}
+
+
+def test_count_pages(tmp_path):
+    assert ingest.count_pages(_two_page_pdf(tmp_path).read_bytes()) == 2
+    assert ingest.count_pages(b"not a pdf") is None
+
+
+def test_multi_page_goes_async_and_passes_the_same_checks(tmp_path, monkeypatch):
+    model_says(monkeypatch, GOOD_MODEL)
+    pdf = _two_page_pdf(tmp_path)
+    calls = []
+
+    def sync(b):
+        raise AssertionError("a 2-page PDF must not go to the sync API")
+
+    def async_(b, name):
+        calls.append(name)
+        return _split(response())
+    tr_steps = []
+
+    class Tr:
+        def step(self, *a, **k):
+            tr_steps.append(a[1])
+    row = ingest.extract_invoice(pdf, llm.Budget(1.0), Tr(), textract=sync, textract_async=async_)
+    assert calls == ["hinv0002.pdf"]
+    assert row["extraction_ok"] == "True", row["extraction_reason"]
+    assert row["total_amount"] == "11800.00" and row["invoice_no"] == "INV-7" and row["bank_account"] == "123456789012"
+    assert "textract_start_expense_analysis" in tr_steps and "map_model" in tr_steps
+
+
+def test_multi_page_async_failure_is_held(tmp_path):
+    def boom(b, name):
+        raise ingest.AsyncTextractError("job x not done after 120 s")
+    row = ingest.extract_invoice(_two_page_pdf(tmp_path), llm.Budget(1.0), textract=lambda b: response(), textract_async=boom)
+    assert row["extraction_ok"] == "False" and "asynchronous Textract failed" in row["extraction_reason"]
+
+
+def test_multi_page_async_still_runs_the_cross_checks(tmp_path, monkeypatch):
+    model_says(monkeypatch, {**GOOD_MODEL, "total_amount": "18800.00"})
+    row = ingest.extract_invoice(_two_page_pdf(tmp_path), llm.Budget(1.0), textract=lambda b: response(),
+                                 textract_async=lambda b, n: _split(response(total="18800.00")))
+    assert row["extraction_ok"] == "False" and "!= total" in row["extraction_reason"]
+
+
+def test_sync_refusal_falls_back_to_async(pdf, monkeypatch):
+    model_says(monkeypatch, GOOD_MODEL)
+
+    class Unsupported(Exception):
+        response = {"Error": {"Code": "UnsupportedDocumentException"}}
+
+    def sync(b):
+        raise Unsupported("multi-page")
+    row = ingest.extract_invoice(pdf, llm.Budget(1.0), textract=sync, textract_async=lambda b, n: _split(response()))
+    assert row["extraction_ok"] == "True", row["extraction_reason"]
+
+
+class _FakeTextract:
+    def __init__(self, statuses, pages=None):
+        self.statuses, self.started, self.pages = list(statuses), [], pages or [_split(response())]
+
+    def start_expense_analysis(self, DocumentLocation):
+        self.started.append(DocumentLocation["S3Object"])
+        return {"JobId": "job-9"}
+
+    def get_expense_analysis(self, JobId, MaxResults, NextToken=None):
+        st = self.statuses.pop(0) if self.statuses else "SUCCEEDED"
+        if st != "SUCCEEDED":
+            return {"JobStatus": st, "StatusMessage": "bad scan"}
+        i = int(NextToken or 0)
+        page = self.pages[i]
+        out = {"JobStatus": "SUCCEEDED", "DocumentMetadata": page["DocumentMetadata"], "ExpenseDocuments": page["ExpenseDocuments"]}
+        if i + 1 < len(self.pages):
+            out["NextToken"] = str(i + 1)
+        return out
+
+
+class _FakeS3:
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        assert kw.get("ServerSideEncryption") == "AES256"
+        self.objects[(Bucket, Key)] = Body
+
+    def delete_object(self, Bucket, Key):
+        self.objects.pop((Bucket, Key))
+
+
+def test_async_client_polls_joins_pages_and_deletes_the_upload():
+    r1 = _split(response())
+    second = {"DocumentMetadata": {"Pages": 2}, "ExpenseDocuments": [r1["ExpenseDocuments"][1]]}
+    first = {"DocumentMetadata": {"Pages": 2}, "ExpenseDocuments": [r1["ExpenseDocuments"][0]]}
+    tx, s3, slept = _FakeTextract(["IN_PROGRESS", "IN_PROGRESS"], [first, second]), _FakeS3(), []
+    out = ingest.analyze_expense_async(b"%PDF", "a b.pdf", client=tx, s3=s3, bucket="bkt", sleep=slept.append)
+    assert len(out["ExpenseDocuments"]) == 2 and out["JobId"] == "job-9" and len(slept) == 2
+    assert tx.started[0]["Bucket"] == "bkt" and tx.started[0]["Name"].endswith("/a_b.pdf")
+    assert s3.objects == {}  # the upload is removed
+
+
+def test_async_client_times_out_and_fails_cleanly():
+    t = iter(range(0, 1000, 50))
+    s3 = _FakeS3()
+    with pytest.raises(ingest.AsyncTextractError, match="not done"):
+        ingest.analyze_expense_async(b"%PDF", "x.pdf", client=_FakeTextract(["IN_PROGRESS"] * 99), s3=s3, bucket="b",
+                                     timeout_s=120, sleep=lambda s: None, clock=lambda: next(t))
+    with pytest.raises(ingest.AsyncTextractError, match="failed"):
+        ingest.analyze_expense_async(b"%PDF", "x.pdf", client=_FakeTextract(["FAILED"]), s3=s3, bucket="b", sleep=lambda s: None)
+    assert s3.objects == {}
+    with pytest.raises(ingest.AsyncTextractError, match="no S3 bucket"):
+        os.environ.pop("LEDGECLOSE_RUNS_BUCKET", None)
+        import ledgeclose.aws_guards as ag
+        orig = ag.load_resources
+        ag.load_resources = lambda: {}
+        try:
+            ingest.analyze_expense_async(b"%PDF", "x.pdf", client=_FakeTextract([]), s3=s3)
+        finally:
+            ag.load_resources = orig
+
+
+def test_padded_amount_is_grounded_as_printed(pdf, monkeypatch):
+    resp = response(total="11800.0")
+    model_says(monkeypatch, {**GOOD_MODEL, "total_amount": "11800.0"})
+    row = ingest.extract_invoice(pdf, llm.Budget(1.0), textract=lambda b: resp)
+    assert row["total_amount"] == "11800.00" and row["extraction_ok"] == "True", row["extraction_reason"]

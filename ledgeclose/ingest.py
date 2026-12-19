@@ -17,7 +17,10 @@ Checks in code, per invoice:
 - the six amounts parse as numbers; qty x unit price = taxable value and taxable + GST = total, within
   AMOUNT_TOL; the line-item amounts add up to the taxable value;
 - GSTIN, IFSC and bank-account formats;
-- one page only (synchronous AnalyzeExpense); bigger documents are held, not guessed.
+- one page: synchronous AnalyzeExpense on the bytes. More than one page (counted from the PDF, or
+  refused by the sync call): the PDF goes to S3 (the runs bucket, SSE, deleted after) and asynchronous
+  StartExpenseAnalysis / GetExpenseAnalysis reads it, polled up to ASYNC_TIMEOUT_S. Over MAX_PAGES pages,
+  a timeout, a failed job or no bucket: held, not guessed. The same mapping and checks run on both paths.
 
 Cost: Textract AnalyzeExpense sync list price, us-east-1, from the AWS Price List API (2026-12-19):
 USD 0.01 per page for the first 1M pages a month (0.008 after). Model cost from llm.call's price table.
@@ -59,6 +62,9 @@ TEXTRACT_PRICE_SOURCE = "list price, AWS Price List API, USE1-SyncExpensePagesPr
 AMOUNT_TOL = 1.0                  # rupees
 MIN_CONF = 80.0                   # Textract confidence floor for any value we use
 MAX_BYTES = 10 * 1024 * 1024      # synchronous AnalyzeExpense document limit
+MAX_PAGES = 10                    # an invoice longer than this is held for a person
+ASYNC_TIMEOUT_S = 120.0           # wait for an asynchronous expense job at most this long, then hold
+ASYNC_POLL_S = 2.0
 
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 IFSC_RE = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
@@ -112,6 +118,73 @@ def _textract():
 
 def analyze_expense(pdf: bytes) -> dict:
     return _textract().analyze_expense(Document={"Bytes": pdf})
+
+
+class AsyncTextractError(RuntimeError):
+    pass
+
+
+def count_pages(pdf: bytes) -> int | None:
+    """Pages in a PDF, read locally (pypdfium2). None when the file cannot be opened."""
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(pdf)
+        try:
+            return len(doc)
+        finally:
+            doc.close()
+    except Exception:  # noqa: BLE001 - an unreadable PDF is Textract's call to make
+        return None
+
+
+def analyze_expense_async(pdf: bytes, name: str, client=None, s3=None, bucket: str | None = None,
+                          timeout_s: float = ASYNC_TIMEOUT_S, poll_s: float = ASYNC_POLL_S,
+                          sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> dict:
+    """Multi-page PDF: upload to S3, StartExpenseAnalysis, poll GetExpenseAnalysis (all result pages joined),
+    delete the upload. Returns the same shape as AnalyzeExpense. Raises AsyncTextractError on any failure."""
+    from . import archive
+
+    bucket = bucket or archive.runs_bucket()
+    if not bucket:
+        raise AsyncTextractError("no S3 bucket for asynchronous Textract (LEDGECLOSE_RUNS_BUCKET)")
+    client = client or _textract()
+    if s3 is None:
+        import boto3
+
+        profile = os.environ.get("AWS_PROFILE") or None
+        if profile and profile not in boto3.Session().available_profiles:
+            profile = None
+        s3 = boto3.Session(profile_name=profile, region_name=llm.REGION).client("s3", region_name=llm.REGION)
+    key = f"ingest/{uuid.uuid4().hex}/{re.sub(r'[^A-Za-z0-9._-]', '_', name)}"
+    s3.put_object(Bucket=bucket, Key=key, Body=pdf, ServerSideEncryption="AES256", ContentType="application/pdf")
+    try:
+        job = client.start_expense_analysis(DocumentLocation={"S3Object": {"Bucket": bucket, "Name": key}})["JobId"]
+        t0 = clock()
+        while True:
+            r = client.get_expense_analysis(JobId=job, MaxResults=20)
+            st = r.get("JobStatus")
+            if st in ("SUCCEEDED", "PARTIAL_SUCCESS"):
+                if st == "PARTIAL_SUCCESS":
+                    raise AsyncTextractError(f"job {job} partial success: {r.get('StatusMessage', '')[:120]}")
+                docs = list(r.get("ExpenseDocuments") or [])
+                meta = r.get("DocumentMetadata") or {}
+                tok = r.get("NextToken")
+                while tok:
+                    r = client.get_expense_analysis(JobId=job, MaxResults=20, NextToken=tok)
+                    docs += list(r.get("ExpenseDocuments") or [])
+                    tok = r.get("NextToken")
+                return {"DocumentMetadata": meta, "ExpenseDocuments": docs, "JobId": job}
+            if st == "FAILED":
+                raise AsyncTextractError(f"job {job} failed: {r.get('StatusMessage', '')[:120]}")
+            if clock() - t0 > timeout_s:
+                raise AsyncTextractError(f"job {job} not done after {timeout_s:.0f} s")
+            sleep(poll_s)
+    finally:
+        try:
+            s3.delete_object(Bucket=bucket, Key=key)
+        except Exception:  # noqa: BLE001 - the bucket's lifecycle rule is the backstop
+            pass
 
 
 def _txt(d: dict | None) -> str:
@@ -321,6 +394,9 @@ def cross_check(row: dict, p: dict, sources: dict[str, str], disagree: list[str]
         if str(sources.get(col, "")).startswith("repaired from "):
             v = sources[col].split()[2]  # ground the value as read
         conf = grounding(v.rstrip("%") if col == "gst_rate" else v, p)
+        if conf is None and col in AMOUNTS and re.fullmatch(r"-?\d+\.\d*0", v):
+            # _fmt wrote 186141.6 as 186141.60: ground the same number as printed, without the padding zeros
+            conf = grounding(v.rstrip("0").rstrip("."), p)
         if conf is None:
             reasons.append(f"{col} not found in the OCR text")
         elif conf < MIN_CONF and col != "notes":
@@ -364,7 +440,8 @@ def _fmt(col: str, v: str) -> str:
 
 
 def extract_invoice(pdf_path: Path | str, budget: llm.Budget | None = None, trace: Trace | None = None,
-                    textract: Callable[[bytes], dict] | None = None, known_gstins: set[str] | None = None) -> dict:
+                    textract: Callable[[bytes], dict] | None = None, known_gstins: set[str] | None = None,
+                    textract_async: Callable[[bytes, str], dict] | None = None) -> dict:
     """One PDF -> one invoices.csv row plus extraction_ok / extraction_reason. Never raises.
     Each step is written to the trace (inputs, output, latency, cost)."""
     pdf_path = Path(pdf_path)
@@ -388,25 +465,62 @@ def extract_invoice(pdf_path: Path | str, budget: llm.Budget | None = None, trac
         return fail(f"cannot read file: {e}")
     if len(pdf) > MAX_BYTES:
         return fail("file over 10 MB (synchronous Textract limit)")
-    if textract is None and llm.offline():
+    if textract is None and textract_async is None and llm.offline():
         return fail("offline: Textract not called")
 
-    t0 = time.perf_counter()
-    try:
-        resp = (textract or analyze_expense)(pdf)
-    except Exception as e:  # noqa: BLE001
-        ms = (time.perf_counter() - t0) * 1000
-        code = getattr(e, "response", {}).get("Error", {}).get("Code") if hasattr(e, "response") else None
-        step("textract_analyze_expense", {"pdf": pdf_path.name, "bytes": len(pdf)}, {"error": f"{code or type(e).__name__}: {str(e)[:160]}"}, ms)
-        return fail(f"textract error: {code or type(e).__name__}")
-    ms = (time.perf_counter() - t0) * 1000
+    def read_async() -> dict | None:
+        """Asynchronous Textract for a multi-page PDF; None (and a trace step) on any failure."""
+        ta = time.perf_counter()
+        try:
+            r = (textract_async or analyze_expense_async)(pdf, pdf_path.name)
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "response", {}).get("Error", {}).get("Code") if hasattr(e, "response") else None
+            step("textract_start_expense_analysis", {"pdf": pdf_path.name, "bytes": len(pdf), "pages_local": pages_local},
+                 {"error": f"{code or type(e).__name__}: {str(e)[:160]}"}, (time.perf_counter() - ta) * 1000)
+            return None
+        pr = parse_textract(r)
+        step("textract_start_expense_analysis", {"pdf": pdf_path.name, "bytes": len(pdf), "pages_local": pages_local},
+             {"pages": pr["pages"], "job_id": r.get("JobId"), "expense_documents": len(r.get("ExpenseDocuments") or []),
+              "summary_fields": len(pr["summary"]), "line_items": len(pr["items"]), "ocr_lines": len(pr["lines"]),
+              "price_basis": TEXTRACT_PRICE_SOURCE}, (time.perf_counter() - ta) * 1000,
+             TEXTRACT_USD_PER_PAGE * pr["pages"], "textract-start-expense-analysis")
+        return r
+
+    pages_local = count_pages(pdf) if textract is None or textract_async is not None else None
+    if pages_local is not None and pages_local > MAX_PAGES:
+        return fail(f"{pages_local} pages: over {MAX_PAGES}, held for a person")
+    resp = None
+    if pages_local is not None and pages_local > 1:
+        resp = read_async()
+        if resp is None:
+            return fail(f"{pages_local} pages: asynchronous Textract failed, held")
+    else:
+        t0 = time.perf_counter()
+        try:
+            resp = (textract or analyze_expense)(pdf)
+        except Exception as e:  # noqa: BLE001
+            ms = (time.perf_counter() - t0) * 1000
+            code = getattr(e, "response", {}).get("Error", {}).get("Code") if hasattr(e, "response") else None
+            step("textract_analyze_expense", {"pdf": pdf_path.name, "bytes": len(pdf)}, {"error": f"{code or type(e).__name__}: {str(e)[:160]}"}, ms)
+            if code == "UnsupportedDocumentException" and (textract is None or textract_async is not None):
+                resp = read_async()  # the sync API refuses multi-page PDFs: read it asynchronously
+            if resp is None:
+                return fail(f"textract error: {code or type(e).__name__}")
+        else:
+            ms = (time.perf_counter() - t0) * 1000
+            ps = parse_textract(resp)
+            step("textract_analyze_expense", {"pdf": pdf_path.name, "bytes": len(pdf)},
+                 {"pages": ps["pages"], "summary_fields": len(ps["summary"]), "line_items": len(ps["items"]), "ocr_lines": len(ps["lines"]),
+                  "price_basis": TEXTRACT_PRICE_SOURCE}, ms, TEXTRACT_USD_PER_PAGE * ps["pages"], "textract-analyze-expense")
+            if ps["pages"] > 1:
+                if textract is not None and textract_async is None:
+                    return fail(f"{ps['pages']} pages: no asynchronous reader configured, held")
+                resp = read_async()
+                if resp is None:
+                    return fail(f"{ps['pages']} pages: asynchronous Textract failed, held")
     p = parse_textract(resp)
-    tx_cost = TEXTRACT_USD_PER_PAGE * p["pages"]
-    step("textract_analyze_expense", {"pdf": pdf_path.name, "bytes": len(pdf)},
-         {"pages": p["pages"], "summary_fields": len(p["summary"]), "line_items": len(p["items"]), "ocr_lines": len(p["lines"]),
-          "price_basis": TEXTRACT_PRICE_SOURCE}, ms, tx_cost, "textract-analyze-expense")
-    if p["pages"] != 1:
-        return fail(f"{p['pages']} pages: only single-page invoices are read (sync path)")
+    if p["pages"] > MAX_PAGES:
+        return fail(f"{p['pages']} pages: over {MAX_PAGES}, held for a person")
 
     t1 = time.perf_counter()
     ruled = rule_map(p)

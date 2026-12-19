@@ -15,6 +15,7 @@ half clean), plus the earlier original of every duplicate picked, so a duplicate
 in the subset. Written in the dataset's file order.
 
 Usage: uv run python scripts/make_invoice_pdfs.py --data data/hard --out data/pdf_hard --n 40 [--seed 7]
+       --layouts two_page --scan-share 0   2-page invoices (totals and bank details on page 2)
 Writes <out>/pdfs/<invoice_id>.pdf, <out>/truth.csv (the source rows) and <out>/layouts.csv.
 """
 from __future__ import annotations
@@ -288,14 +289,61 @@ def layout_compact(c: canvas.Canvas, inv: dict, x: dict):
     footer(c, x, f)
 
 
+def layout_two_page(c: canvas.Canvas, inv: dict, x: dict):
+    """Two pages, as long supplier bills come: header and line items on page 1; totals, bank details,
+    remarks and signature on page 2 under a repeated invoice number (read with asynchronous Textract)."""
+    f = "Helvetica"
+    c.setFont("Helvetica-Bold", 14)
+    c.drawCentredString(W / 2, H - 22 * mm, "TAX INVOICE")
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(18 * mm, H - 32 * mm, x["vname"])
+    c.setFont(f, 8.5)
+    c.drawString(18 * mm, H - 37 * mm, f"Plot 14, Industrial Area, {CITY.get(x['vstate'], 'Bengaluru')}")
+    c.drawString(18 * mm, H - 42 * mm, f"GSTIN/UIN: {show(inv['vendor_gstin'])}")
+    meta = [("Invoice No.", show(inv["invoice_no"])), ("Dated", show(inv["invoice_date"])), ("Buyer's Order No.", show(inv["po_id"])),
+            ("Vendor Code", show(inv["vendor_id"])), ("Buyer Code", show(inv["company_id"]))]
+    t = Table([[k, v] for k, v in meta], colWidths=[32 * mm, 45 * mm])
+    t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), f, 8.5), ("GRID", (0, 0), (-1, -1), 0.5, colors.black)]))
+    t.wrapOn(c, 0, 0)
+    t.drawOn(c, W - 95 * mm, H - 58 * mm)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(18 * mm, H - 68 * mm, "Buyer (Bill to)")
+    c.setFont(f, 8.5)
+    c.drawString(18 * mm, H - 73 * mm, x["cname"])
+    c.drawString(18 * mm, H - 78 * mm, f"GSTIN/UIN: {x['cgstin']}    Place of Supply: {x['cstate']}")
+    lt = line_table(inv, x, f, grid=True)
+    _, h = lt.wrapOn(c, 0, 0)
+    lt.drawOn(c, 18 * mm, H - 86 * mm - h)
+    c.setFont(f, 8)
+    c.drawRightString(W - 18 * mm, 14 * mm, "Page 1 of 2  -  continued overleaf")
+    c.showPage()
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(18 * mm, H - 22 * mm, f"{x['vname']}  -  Invoice No. {show(inv['invoice_no'])} (continued)")
+    kt = kv_table([("Taxable Value", show(inv["taxable_amount"]))] + tax_rows(inv) + [("Total Invoice Value", show(inv["total_amount"]))], f)
+    _, h2 = kt.wrapOn(c, 0, 0)
+    y = H - 32 * mm - h2
+    kt.drawOn(c, W - 98 * mm, y)
+    y -= 10 * mm
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(18 * mm, y, "Company's Bank Details")
+    c.setFont(f, 8.5)
+    c.drawString(18 * mm, y - 5 * mm, f"A/c No.: {show(inv['bank_account'])}")
+    c.drawString(18 * mm, y - 10 * mm, f"IFSC Code: {show(inv['ifsc'])}")
+    draw_notes(c, inv, 18 * mm, y - 16 * mm, f, W - 36 * mm)
+    footer(c, x, f)
+    c.setFont(f, 8)
+    c.drawRightString(W - 18 * mm, 8 * mm, "Page 2 of 2")
+
+
 LAYOUTS = {"boxed": layout_boxed, "minimal": layout_minimal, "compact": layout_compact}
+EXTRA_LAYOUTS = {"two_page": layout_two_page}  # chosen only with --layouts
 
 
 def render(inv: dict, x: dict, layout: str) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.setTitle(f"Invoice {show(inv['invoice_no'])}")
-    LAYOUTS[layout](c, inv, x)
+    {**LAYOUTS, **EXTRA_LAYOUTS}[layout](c, inv, x)
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -326,7 +374,12 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=40)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--scan-share", type=float, default=0.33)
+    ap.add_argument("--layouts", default=",".join(LAYOUTS), help="comma list; two_page makes 2-page invoices")
     a = ap.parse_args()
+    layouts = [x for x in a.layouts.split(",") if x]
+    bad = [x for x in layouts if x not in LAYOUTS and x not in EXTRA_LAYOUTS]
+    if bad:
+        sys.exit(f"unknown layouts {bad}")
     data, out = Path(a.data), Path(a.out)
     rng = random.Random(a.seed)
     invoices = read(data / "invoices.csv")
@@ -338,7 +391,7 @@ def main() -> None:
     (out / "pdfs").mkdir(parents=True, exist_ok=True)
     meta = []
     for k, inv in enumerate(rows):
-        layout = list(LAYOUTS)[k % len(LAYOUTS)]
+        layout = layouts[k % len(layouts)]
         scanned = rng.random() < a.scan_share
         pdf = render(inv, ctx_for(inv, vendors, companies, pos), layout)
         if scanned:
