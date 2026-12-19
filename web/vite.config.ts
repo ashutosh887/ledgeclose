@@ -3,14 +3,20 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-/** Vendor groups split from the entry so the first paint loads only React and the shell. */
-function vendorChunk(id: string): string | undefined {
-  if (!id.includes('node_modules')) return
-  if (/[\\/](recharts|d3-[^\\/]+|victory-vendor|internmap|decimal\.js-light|es-toolkit|immer|reselect|redux|@reduxjs|react-redux|use-sync-external-store|eventemitter3|tiny-invariant)[\\/]/.test(id)) return 'charts'
-  if (/[\\/](@base-ui|@floating-ui|cmdk|@radix-ui|tabbable)[\\/]/.test(id)) return 'ui'
-  if (/[\\/]lucide-react[\\/]/.test(id)) return 'icons'
-  if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react'
-}
+/**
+ * Vendor groups split from the entry so the first paint loads only React, the UI kit and the shell.
+ * Higher priority captures first: a group also pulls in its dependencies, so React must be claimed
+ * before the charts group, or recharts drags React (and the whole chart library) onto every page.
+ */
+const groups = [
+  { name: 'react', priority: 40, test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/ },
+  { name: 'icons', priority: 30, test: /node_modules[\\/]lucide-react[\\/]/ },
+  { name: 'ui', priority: 20, test: /node_modules[\\/](@base-ui|@floating-ui|cmdk|@radix-ui|tabbable|clsx|tailwind-merge|class-variance-authority)[\\/]/ },
+  {
+    name: 'charts', priority: 10,
+    test: /node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|internmap|decimal\.js-light|es-toolkit|immer|reselect|redux|@reduxjs|react-redux|eventemitter3|tiny-invariant)[\\/]/,
+  },
+]
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -19,6 +25,6 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     chunkSizeWarningLimit: 600,
-    rollupOptions: { output: { manualChunks: vendorChunk } },
+    rolldownOptions: { output: { codeSplitting: { groups } } },
   },
 })

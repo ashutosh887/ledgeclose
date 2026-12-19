@@ -2,7 +2,7 @@ import { useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { ReconTab } from "@/lib/api"
 import { useRun } from "@/lib/store"
-import { useCash, KIND_LABEL } from "@/lib/cash"
+import { useCash, KIND_LABEL, reasonLabel } from "@/lib/cash"
 import { fmtDay, fmtDiff, fmtInt, fmtINR, fmtINRShort, fmtPct } from "@/lib/format"
 import type { Go } from "@/lib/nav"
 import { cn } from "@/lib/utils"
@@ -137,7 +137,12 @@ export default function Recon({ go, params }: { go: Go; params: Record<string, s
                           <TableCell className="num whitespace-nowrap">{fmtDay(x.actual_date)}</TableCell>
                           <TableCell className="num text-right">{x.actual === null ? <span className="text-muted-foreground">not in statement</span> : fmtINR(x.actual, true)}</TableCell>
                           <TableCell className="num text-right font-medium" style={{ color: x.diff && Math.abs(x.diff) >= 0.005 ? "var(--deny)" : undefined }}>{fmtDiff(x.diff)}</TableCell>
-                          <TableCell><StatusPill tone={TAB_TONE[x.status as ReconTab] ?? "neutral"}>{TAB_LABEL[x.status as ReconTab] ?? x.status}</StatusPill></TableCell>
+                          <TableCell title={x.detail ?? undefined}>
+                            <span className="flex items-center gap-2 whitespace-nowrap">
+                              <StatusPill tone={TAB_TONE[x.status as ReconTab] ?? "neutral"}>{TAB_LABEL[x.status as ReconTab] ?? x.status}</StatusPill>
+                              {x.status !== "matched" && x.reason && <span className="text-[11.5px] text-muted-foreground">{reasonLabel(x.reason)}</span>}
+                            </span>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

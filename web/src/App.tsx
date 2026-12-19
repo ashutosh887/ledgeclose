@@ -22,6 +22,7 @@ import {
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar"
 import { CommandPalette } from "@/components/CommandPalette"
+import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Mark } from "@/components/Mark"
 import { GROUPS } from "@/lib/screens"
 import { prefetchOnHover } from "@/lib/prefetch"
@@ -241,6 +242,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
               Could not read the run: {error}. Check the server is running, then reload.
             </div>
           )}
+          <ErrorBoundary key={screen}>
           <Suspense fallback={<div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /><Skeleton className="h-80" /></div>}>
             {screen === "home" && <HomeScreen go={go} />}
             {screen === "overview" && <Overview go={go} />}
@@ -257,9 +259,10 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             {screen === "flow" && <FlowScreen go={go} />}
             {screen === "help" && <HelpScreen go={go} />}
           </Suspense>
+          </ErrorBoundary>
         </div>
       </SidebarInset>
-      <CommandPalette open={palette} onOpenChange={setPalette} go={go} />
+      <ErrorBoundary fallback={() => null}><CommandPalette open={palette} onOpenChange={setPalette} go={go} /></ErrorBoundary>
     </SidebarProvider>
   )
 }
@@ -279,9 +282,11 @@ export default function App() {
   }
   if (route.view === "landing") {
     return (
-      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
-        <Landing />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+          <Landing />
+        </Suspense>
+      </ErrorBoundary>
     )
   }
   return <Shell route={route} go={go} />

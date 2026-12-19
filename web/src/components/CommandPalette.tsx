@@ -7,7 +7,7 @@ import { fmtINR } from "@/lib/format"
 import type { Go } from "@/lib/nav"
 import { GROUPS } from "@/lib/screens"
 import {
-  CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut,
+  Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut,
 } from "@/components/ui/command"
 
 /** Jump to any screen, held invoice, sign-off item, intercompany ref or order by id. */
@@ -25,6 +25,7 @@ export function CommandPalette({ open, onOpenChange, go }: { open: boolean; onOp
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange} title="Find" description="Jump to a screen, an invoice or an order">
+      <Command>
       <CommandInput placeholder="Invoice id, order id or screen" value={q} onValueChange={setQ} />
       <CommandList className="max-h-[min(420px,60vh)]">
         <CommandEmpty>Nothing matches. Order ids are the 10-digit numbers from the order file.</CommandEmpty>
@@ -84,6 +85,7 @@ export function CommandPalette({ open, onOpenChange, go }: { open: boolean; onOp
           </CommandGroup>
         )}
       </CommandList>
+      </Command>
     </CommandDialog>
   )
 }

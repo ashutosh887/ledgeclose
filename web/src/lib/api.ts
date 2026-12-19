@@ -257,6 +257,7 @@ export type CashRecon = {
   rows: {
     key: string; expected_date: string | null; expected: number | null; actual_date: string | null
     actual: number | null; diff: number | null; status: string; ref: string | null
+    reason?: string | null; detail?: string | null
   }[]
 }
 export type CashExplain = { text: string; model: string | null; cost_usd: number; latency_ms: number; source: "model" | "template"; evaluation?: Evaluation }

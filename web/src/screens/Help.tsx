@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react"
 import {
   ArrowLeftRight, Banknote, ChevronLeft, ChevronRight, FileText, FileWarning, GitFork, Home, LayoutGrid, ListChecks, Loader2,
-  Mail, MessageSquareText, PenLine, Play, ShieldCheck, Workflow,
+  FlaskConical, IndianRupee, Mail, MessageSquareText, PenLine, Play, ShieldCheck, Workflow,
 } from "lucide-react"
 import { api, type ForceResult } from "@/lib/api"
 import { cashApi } from "@/lib/cash"
@@ -43,8 +43,10 @@ const FEATURES: Feature[] = [
   { id: "recon", icon: ArrowLeftRight, title: "Reconciliations", does: "Expected against received for each gateway, courier, store and partner, split into matched, pending and wrong.", where: "Cash › Reconciliations", trigger: "recon" },
   { id: "intercompany", icon: GitFork, title: "Intercompany", does: "Receivables and payables between group companies as a graph, eliminating journal entries, and refs that do not match.", where: "Group › Intercompany" },
   { id: "run", icon: Play, title: "Run on new data", does: "Runs the whole close on any folder under data/ with the same skills, guard and trace.", where: "Tools › Run on new data", noTry: "A run executes the pay step, so start it yourself on the Run screen." },
-  { id: "policy", icon: FileText, title: "Guard policy", does: "The Cedar policy the guard enforces. It has one permit and eleven named forbids, and every receipt carries its hash.", where: "Tools › Guard policy" },
+  { id: "policy", icon: FileText, title: "Guard policy", does: "The Cedar policy the guard enforces. It has one permit and twelve named forbids, and every receipt carries its hash.", where: "Tools › Guard policy" },
   { id: "signoff", icon: Mail, title: "Close by email", does: "The close report by Amazon SES with Approve and Reject links for the sign-off queue. Each link works once and goes through the same guard.", where: "Sign-off queue › Email the report", noTry: "This sends a real email, so it is not triggered from here." },
+  { id: "signoff", icon: IndianRupee, title: "India checks: GSTR-2B and MSME 45-day clock", does: "With a GSTR-2B file, an invoice missing from 2B, with tax off by more than ₹1 or with credit marked not available goes to sign-off with the tax credit at risk; a cancelled supplier GSTIN is held. With MSME vendor columns, the sign-off queue is ranked by days left before the 45-day limit and the close reports past-due dues and interest. On the 298-invoice India set: 43 of 43 caught, 0 wrong payments.", where: "Tools › Run on new data › data/india, then Sign-off queue", noTry: "Run data/india from the Run screen to see it." },
+  { id: "policy", icon: FlaskConical, title: "Guard mutation testing", does: "Removes one guard rule or verifier check at a time in a temp copy and checks that the evals notice. 20 of 20 weakened guards are caught: 18 by labelled cases, 2 by a single-fault probe.", where: "make mutate (out/mutation/score.md)", noTry: "Runs offline from the command line." },
   { id: "flow", icon: Workflow, title: "Data flow", does: "How this run's invoices and orders moved through the checks, with live counts, the pipeline and time per step.", where: "Learn › Data flow" },
 ]
 
@@ -72,7 +74,7 @@ const SERVICES: { name: string; does: string; code: string }[] = [
 const GLOSSARY: { term: string; def: ReactNode }[] = [
   { term: "Three-way match", def: "Invoice, purchase order and goods receipt agree on vendor, quantity and price before anything is paid." },
   { term: "Pay, hold, ask", def: "The three outcomes for an invoice. Pay means every check passed and the guard allowed it. Hold means a check failed, and the reason is shown. Ask means the invoice is clean but above the auto-pay limit or risky, so the controller signs." },
-  { term: "Cedar", def: "A policy language from AWS. The pay policy denies by default; one permit allows a clean payment and eleven named forbids each block a specific problem." },
+  { term: "Cedar", def: "A policy language from AWS. The pay policy denies by default; one permit allows a clean payment and twelve named forbids each block a specific problem." },
   { term: "Verified Permissions", def: "The managed AWS service that evaluates the same Cedar policies. Both engines must allow a payment." },
   { term: "Verifier", def: "A separate code path, not a model, that re-derives payee, account and amount from the raw records and must agree with the skills." },
   { term: "Signed allow", def: "When the guard allows a payment it signs the payee, account and amount with an Ed25519 key only it holds. The pay executor pays only on a valid, single-use signature." },
@@ -151,7 +153,7 @@ function Lightbox({ index, onIndex }: { index: number | null; onIndex: (i: numbe
               </div>
             </div>
             <ScrollArea className="h-[min(78dvh,760px)] rounded-md border bg-muted/30">
-              <img src={`help/${s.id}.webp`} alt={s.caption} className="block h-auto w-full" />
+              <img src={`help/${s.id}.webp`} alt={s.caption} width={1200} height={750} decoding="async" className="block h-auto w-full" />
             </ScrollArea>
           </>
         )}
@@ -341,7 +343,7 @@ export default function Help({ go }: { go: Go }) {
                   <Card size="sm" className="gap-2 p-0 transition-colors hover:border-foreground/30 has-focus-visible:ring-2 has-focus-visible:ring-ring">
                     <button type="button" onClick={() => setShot(i)} aria-label={`Enlarge: ${s.caption}`} className="grid cursor-pointer gap-2 p-2 text-left outline-none">
                       <span className="block aspect-[16/10] overflow-hidden rounded-sm border bg-muted">
-                        <img src={`help/${s.id}.webp`} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" />
+                        <img src={`help/${s.id}.webp`} alt="" width={1200} height={750} loading="lazy" decoding="async" className="size-full object-cover object-top" />
                       </span>
                       <span className="px-1 pb-1 text-[12px] leading-4">{s.caption}</span>
                     </button>
