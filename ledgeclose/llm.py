@@ -275,6 +275,79 @@ def call(
     return res
 
 
+def call_json(
+    tier: str,
+    system: str,
+    user: str,
+    schema: dict,
+    max_tokens: int,
+    budget: Budget | None = None,
+    tool_name: str = "record",
+) -> tuple[Any, LLMResult]:
+    """One routed call whose answer must be a tool input matching ``schema``.
+
+    Uses Converse tool use with the tool forced, so the model can only answer
+    with JSON for that schema. Same routing, budget, offline switch and cost
+    accounting as ``call``. Returns (parsed object or None, LLMResult); never
+    raises. The caller still validates the object: the schema is a request to
+    the model, not a guarantee.
+    """
+    budget = budget or _default_budget
+    try:
+        model_id = model_for(tier)
+    except Exception as e:
+        return None, LLMResult(ok=False, error=f"routing: {e}", tier=tier)
+    res = LLMResult(model_id=model_id, tier=tier)
+    if offline():
+        res.error = "offline"
+        return None, res
+    worst = cost_usd(model_id, _estimate_tokens(system + user + json.dumps(schema)), max_tokens)
+    if not budget.allows(worst):
+        res.error = "budget"
+        return None, res
+    kwargs: dict[str, Any] = {
+        "modelId": model_id,
+        "system": [{"text": system}],
+        "messages": [{"role": "user", "content": [{"text": user}]}],
+        "inferenceConfig": {"maxTokens": int(max_tokens)},
+        "toolConfig": {
+            "tools": [{"toolSpec": {"name": tool_name, "description": "Record the answer.",
+                                    "inputSchema": {"json": schema}}}],
+            "toolChoice": {"tool": {"name": tool_name}},
+        },
+    }
+    t0 = time.perf_counter()
+    try:
+        resp = _bedrock().converse(**kwargs)
+    except Exception as e:
+        res.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        code = getattr(e, "response", {}).get("Error", {}).get("Code") if hasattr(e, "response") else None
+        res.error = f"{code or type(e).__name__}: {str(e)[:200]}"
+        return None, res
+    res.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+    try:
+        usage = resp.get("usage", {}) or {}
+        res.input_tokens = int(usage.get("inputTokens", 0))
+        res.output_tokens = int(usage.get("outputTokens", 0))
+        server_ms = (resp.get("metrics") or {}).get("latencyMs")
+        if server_ms is not None:
+            res.latency_ms = float(server_ms)
+        res.cost_usd = round(cost_usd(model_id, res.input_tokens, res.output_tokens), 8)
+        budget.charge(res.cost_usd)
+        blocks = resp.get("output", {}).get("message", {}).get("content", []) or []
+        uses = [b["toolUse"] for b in blocks if "toolUse" in b and b["toolUse"].get("name") == tool_name]
+        if not uses:
+            res.error = f"no tool output (stopReason={resp.get('stopReason')})"
+            return None, res
+        obj = uses[0].get("input")
+        res.text = json.dumps(obj, default=str)[:4000]
+        res.ok = True
+        return obj, res
+    except Exception as e:
+        res.error = f"parse: {e}"
+        return None, res
+
+
 # --------------------------------------------------------------------------
 # Skill 1: does free text try to steer a payment?
 # --------------------------------------------------------------------------

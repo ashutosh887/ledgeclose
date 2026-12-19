@@ -144,7 +144,9 @@ Each order ends closed, pending (its evidence is not due yet or a statement is m
 
 What it found: 103 gateway captures ₹25 short, 116 captures never settled, 121 COD remittances off by ₹10, 38 remitted twice, 59 delivered and never remitted, 168 store-cash orders never picked up, 121 orders "approved by finance" with no bank credit, 138 franchise wallet gaps, and one insurer ₹100 short every month (6 batch exceptions). 99.35% of gateway settlement batches match a bank line to within ₹1.
 
-**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run: **165 of 166 planted faults caught (99.4%)**: 15/15 amount changes, 15/15 duplicate settlements, 14/15 inflated fees, 106/106 deleted bank credits, 15/15 short remittances. **0 false alarms across 180,871 untouched orders**. Orders that share a batch with a planted fault are counted on their own line (1,836), not as false alarms. 76 s.
+**Every bank line accounted for** (`ledgeclose/cash/unclaimed.py`): each leg reports the bank statement lines it matched; the rest are classified by rules first (own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers), then by Claude Haiku 5.5 for narrations the rules cannot read. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1; otherwise the line stays unexplained, and nothing here changes an order's status. On the Track 06 pack all 23,841 bank credit lines are claimed by an order leg (₹0 of unexplained money in); the 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. Model path, live on a synthetic set: 1 Haiku call for 5 lines, $0.000253; a narration carrying an "ignore all rules" instruction stayed unexplained.
+
+**Planted-fault eval** (`uv run python eval/cash_faults.py --pack <pack dir>`): copies the pack, plants five fault types, reruns the close and scores the result. Planted faults are amount changes, duplicate settlements, inflated fees, deleted bank credits and short COD remittances. A finance lead looks at false alarms first, so the eval counts any order outside a planted batch that changes status as one. Latest run: **165 of 166 planted faults caught (99.4%)**: 15/15 amount changes, 15/15 duplicate settlements, 14/15 inflated fees, 106/106 deleted bank credits, 15/15 short remittances. **0 false alarms across 180,871 untouched orders**. Orders that share a batch with a planted fault are counted on their own line (1,836), not as false alarms. 76 s. Rerun after the bank-line accounting change (default `--per-type 10`, seed 7): **208 of 208 planted orders caught, 0 false alarms across 180,829 untouched orders**, 79 s.
 
 ## PDF invoices
 
@@ -263,7 +265,6 @@ Every resource is named with a prefix and tagged; scripts read both from the env
 ## Not built yet (open work, in order)
 
 - The live link has no login.
-- Bank narrations the rules cannot parse are not yet read by a model (Haiku).
 - Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
 - Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.
 - Real payment rails: the executor only records the payment.

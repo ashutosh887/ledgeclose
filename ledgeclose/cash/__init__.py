@@ -70,6 +70,9 @@ class LegResult:
     # per source feed: expected / received totals, files present, missing and late files, duplicate rows
     sources: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # bank lines this leg matched to its evidence, as (source_file, line_no) of the MT940 row;
+    # the close uses it to find the credits no leg claimed (ledgeclose.cash.unclaimed)
+    claimed: list[tuple[str, int]] = field(default_factory=list)
 
     def check(self) -> "LegResult":
         missing = [c for c in ORDER_COLUMNS if c not in self.orders.columns]

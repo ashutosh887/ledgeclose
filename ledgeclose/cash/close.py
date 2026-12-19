@@ -3,7 +3,8 @@
     uv run python -m ledgeclose.cash.close --pack data/close/<pack> --out out/cash [--snapshot 2027-01-31]
 
 Writes orders.csv, hops.csv, sources.json and summary.json to --out. A leg that fails
-is reported in summary["legs"] with its error; the others still run.
+is reported in summary["legs"] with its error; the others still run. Bank lines no leg
+claimed are classified by ledgeclose.cash.unclaimed (unclaimed.csv, summary["unclaimed_credits"]).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor
@@ -58,7 +60,8 @@ def _run_leg(name: str, pack: Path, snapshot: date, bank: pd.DataFrame):
         return name, None, {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
 
 
-def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, legs: tuple[str, ...] = LEGS) -> dict:
+def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, legs: tuple[str, ...] = LEGS,
+        unclaimed_budget_usd: float | None = None) -> dict:
     t0 = time.perf_counter()
     pack, out = find_pack(pack), Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -66,6 +69,7 @@ def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, le
     bank = load_bank(pack)
     bank_s = time.perf_counter() - tb
     orders, hops, sources, legs_meta = [], [], [], {}
+    claimed: set[tuple[str, int]] = set()
 
     # legs are independent: run each in its own process (the heavy pandas work holds the GIL, so threads do not help)
     with ProcessPoolExecutor(max_workers=len(legs)) as ex:
@@ -76,12 +80,26 @@ def run(pack: str | Path, out: str | Path, snapshot: date = DEFAULT_SNAPSHOT, le
             orders.append(res.orders[ORDER_COLUMNS])
             hops.append(res.hops[HOP_COLUMNS])
             sources += [{**s, "leg": name} for s in res.sources]
+            claimed |= {(str(f), int(n)) for f, n in res.claimed}
     od = pd.concat(orders, ignore_index=True) if orders else pd.DataFrame(columns=ORDER_COLUMNS)
     hd = pd.concat(hops, ignore_index=True) if hops else pd.DataFrame(columns=HOP_COLUMNS)
     od.to_csv(out / "orders.csv", index=False)
     hd.to_csv(out / "hops.csv", index=False)
     (out / "sources.json").write_text(json.dumps(sources, indent=1, default=str))
     summary = summarise(od, sources, snapshot)
+    # bank lines no leg claimed: rules, then the small model, checked in code (never changes an order)
+    tu = time.perf_counter()
+    try:
+        from . import unclaimed
+        if unclaimed_budget_usd is None:
+            unclaimed_budget_usd = float(os.environ.get("LEDGECLOSE_UNCLAIMED_BUDGET_USD", unclaimed.DEFAULT_BUDGET_USD))
+        summary.update(unclaimed.run(bank, claimed, pack, out, snapshot, unclaimed_budget_usd))
+        failed = [n for n, m in legs_meta.items() if not m.get("ok")]
+        if failed:
+            summary["unclaimed_credits"]["note"] = f"legs failed ({', '.join(failed)}): their bank lines count as unclaimed"
+    except Exception as e:  # the close must still write its summary
+        summary["unclaimed_credits"] = {"error": f"{type(e).__name__}: {e}"}
+    summary["unclaimed_seconds"] = round(time.perf_counter() - tu, 2)
     summary.update(pack=pack.name, bank_lines=len(bank), bank_seconds=round(bank_s, 2), legs=legs_meta,
                    wall_seconds=round(time.perf_counter() - t0, 2))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))

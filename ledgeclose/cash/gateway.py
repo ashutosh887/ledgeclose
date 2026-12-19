@@ -715,7 +715,7 @@ def bank_keys(bank: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     settlement id written in the narration, and for store terminals
     'TID|dd/mm/yy' from 'HKxxxxxxTERMINAL 1 CARDS SETTL. dd/mm/yy'.
     """
-    cols = ["key", "signed", "value_date", "bank_file", "bank_ref", "account", "narration"]
+    cols = ["key", "signed", "value_date", "bank_file", "bank_ref", "account", "narration", "src_file", "line_no"]
     if bank is None or len(bank) == 0:
         return pd.DataFrame(columns=cols), 0
     b = bank.copy()
@@ -727,7 +727,9 @@ def bank_keys(bank: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     dc = b["debit_credit"].astype(str).str.upper().str[-1]
     b = b.assign(signed=np.where(_eq(dc, "D"), -amt, amt))
     rows = []
-    for rec in b[["reference", "supplementary", "narration", "signed", "value_date", "source_file", "account"]].itertuples(index=False):
+    if "line_no" not in b.columns:
+        b = b.assign(line_no=-1)
+    for rec in b[["reference", "supplementary", "narration", "signed", "value_date", "source_file", "account", "line_no"]].itertuples(index=False):
         ref, sup, narr = str(rec.reference or ""), str(rec.supplementary or ""), str(rec.narration or "")
         keys = set()
         for k in (ref.strip(), sup.strip()):
@@ -744,7 +746,8 @@ def bank_keys(bank: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         if isinstance(vd, str):
             vd = date.fromisoformat(vd)
         for k in keys:
-            rows.append((k, rec.signed, vd, "bank/mt940/" + str(rec.source_file), ref if ref not in ("NONREF", "OTHERS") else narr[:40], rec.account, narr))
+            rows.append((k, rec.signed, vd, "bank/mt940/" + str(rec.source_file), ref if ref not in ("NONREF", "OTHERS") else narr[:40], rec.account, narr,
+                         str(rec.source_file), int(rec.line_no) if pd.notna(rec.line_no) else -1))
     return pd.DataFrame(rows, columns=cols), ndup
 
 
@@ -862,6 +865,11 @@ def reconcile(pack: Path, snapshot: date, bank: pd.DataFrame) -> LegResult:
         vam = pd.Series(v["bank_amount"].values, index=vkey.index)
         has_v = vam.notna()
         grp.loc[vam.index[has_v], "bank_amount"] = grp.loc[vam.index[has_v], "bank_amount"].fillna(0) + vam[has_v]
+    used_keys = set(grp.loc[grp["bank_amount"].notna(), "bank_key"].dropna().astype(str))
+    if pos.any():
+        used_keys |= {"VOUCHER|" + str(k) for k in grp.loc[pos, "bank_key"].dropna()}
+    claimed_rows = bk[bk["key"].isin(used_keys)]
+    res.claimed = sorted(set(zip(claimed_rows["src_file"], claimed_rows["line_no"].astype(int))))
     grp["bank_due"] = cal.add_series(grp["settle_date"], pd.Series(BANK_GRACE_WD, index=grp.index))
     grp["bank_diff"] = (grp["bank_amount"] - grp["net_sum"]).round(2)
     found = grp["bank_amount"].notna()

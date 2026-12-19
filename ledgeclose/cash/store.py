@@ -338,7 +338,8 @@ def cash_bank_lines(b: pd.DataFrame, facilities: list[str]) -> pd.DataFrame:
 # --------------------------------------------------------------------------- store cash
 
 def _store_cash(pack: Path, snapshot: date, cal: Calendar, sales: pd.DataFrame, orders: pd.DataFrame,
-                b: pd.DataFrame, months: list[str]) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list[str]]:
+                b: pd.DataFrame, months: list[str], claimed: list | None = None
+                ) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list[str]]:
     root = pack / "cms_pos"
     notes: list[str] = []
     f_lines = sorted((root / "cash_reco_order_lines").glob("*.csv"))
@@ -484,6 +485,9 @@ def _store_cash(pack: Path, snapshot: date, cal: Calendar, sales: pd.DataFrame, 
             cb.at[hit[0], "used"] = True
             pk.at[i, "bank_idx"] = hit[0]
             pk.at[i, "bank_how"] = how
+    if claimed is not None and len(cb):
+        u = cb[cb["used"]]
+        claimed += list(zip(u["source_file"].astype(str), u["line_no"].astype(int)))
 
     lines_sum = live.groupby(["facility_code", "business_date"])["nc"].sum(min_count=1)
     del_sum = cl[cl["deleted"]].groupby(["facility_code", "business_date"])["nc"].sum()
@@ -902,7 +906,7 @@ def _vkey(s: str) -> str:
 
 
 def _insurance(pack: Path, snapshot: date, cal: Calendar, orders: pd.DataFrame, b: pd.DataFrame,
-               months: list[str]) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list[str]]:
+               months: list[str], claimed: list | None = None) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list[str]]:
     notes: list[str] = []
     root = pack / "insurance"
     f_io = sorted(root.glob("insurance_orders_*.csv"))
@@ -1068,6 +1072,9 @@ def _insurance(pack: Path, snapshot: date, cal: Calendar, orders: pd.DataFrame, 
     src = [_monthly_source("insurance/insurance_orders", f_io, pack, months, io, io_dups,
                            expected=io["pkg"].sum(), received=float(ib.loc[ib["used"], "amount"].sum())),
            _monthly_source("insurance/cd_report", f_cd, pack, months, cd, cd_dups)]
+    if claimed is not None and len(ib):
+        u = ib[ib["used"]]
+        claimed += list(zip(u["source_file"].astype(str), u["line_no"].astype(int)))
     if (~ib["used"]).any():
         notes.append(f"insurance: {int((~ib['used']).sum())} vendor credits matched no month batch")
     notes.append("insurance: vendor credits equal gross package value; commissions in vendor_rules are not netted "
@@ -1102,14 +1109,16 @@ def reconcile(pack: Path, snapshot: date, bank: pd.DataFrame) -> LegResult:
     res.sources.append(s_src)
     parts = []
     hop_parts = []
-    for fn in (lambda: _store_cash(pack, snapshot, cal, sales, orders, b, months),
+    claimed: list = []
+    for fn in (lambda: _store_cash(pack, snapshot, cal, sales, orders, b, months, claimed),
                lambda: _wallet(pack, snapshot, sales, orders),
-               lambda: _insurance(pack, snapshot, cal, orders, b, months)):
+               lambda: _insurance(pack, snapshot, cal, orders, b, months, claimed)):
         o, h, src, notes = fn()
         parts.append(_finish(o) if len(o) else pd.DataFrame(columns=ORDER_COLUMNS))
         hop_parts.append(h if len(h) else pd.DataFrame(columns=HOP_COLUMNS))
         res.sources += src
         res.notes += notes
+    res.claimed = sorted(set(claimed))
     res.orders = pd.concat([p for p in parts if len(p)] or [pd.DataFrame(columns=ORDER_COLUMNS)], ignore_index=True)
     hd = pd.concat([h for h in hop_parts if len(h)] or [pd.DataFrame(columns=HOP_COLUMNS)], ignore_index=True)
     for c in HOP_COLUMNS:

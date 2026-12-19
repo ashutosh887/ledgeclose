@@ -614,6 +614,7 @@ def reconcile(pack: Path, snapshot: date, bank: pd.DataFrame) -> LegResult:
 
     # bank
     credits = _bank_credits(bank)
+    raw_file = credits["source_file"].copy()
     if len(credits):
         fix = {f: (f if (pack / f).exists() or not (pack / "bank" / f).exists() else f"bank/{f}")
                for f in credits["source_file"].unique()}
@@ -808,7 +809,11 @@ def reconcile(pack: Path, snapshot: date, bank: pd.DataFrame) -> LegResult:
     if len(unmatched):
         notes.append(f"{len(unmatched)} courier credits in the bank matched no remittance batch "
                      f"(₹{unmatched['amount'].sum():,.2f}).")
-    return LegResult(leg="cod", orders=od, hops=hd, sources=sources, notes=notes)
+    claimed = []
+    if len(credits) and "line_no" in credits.columns:
+        m = credits["idx"].isin(used)
+        claimed = sorted(set(zip(raw_file[m].astype(str), credits.loc[m, "line_no"].astype(int))))
+    return LegResult(leg="cod", orders=od, hops=hd, sources=sources, notes=notes, claimed=claimed)
 
 
 def _order_row(oid, day, channel, courier, reasons, expected, actual, due_date, sale, collected, dstatus, ddate, rms, awb, late_note=""):
