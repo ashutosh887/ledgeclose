@@ -328,7 +328,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 
 - What runs: a deterministic verification gate before every payment, made of the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`) runs on two labelled sets, one written without reading the detector code. Wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers. A missed planted problem is major and a false alarm is minor. Pass = 0 blockers and >= 85% after sign-off. Every invoice gets a step-level trace (`traces/<run_id>.jsonl`, with inputs, output, latency, cost and model per step). For the post-deploy loop, `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
 - Proof: hard set 0 blockers live and offline; cash close planted-fault eval 238 of 238 caught with 0 false alarms across 180,801 untouched orders (`eval/cash_faults.py`); stress tests 53 / 53 (`make demo`); 359 unit tests pass (`make test`); guard mutation testing 20 / 20 (`make mutate`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
-- Reproduce: `make eval`; `make demo`; `make factory`; `make test`. `.github/workflows/ci.yml` runs the unit tests and the stand-in eval (0 wrong payments required) offline on every push to GitHub; the last completed run passed in 51 s. `.gitlab-ci.yml` has the same jobs; on GitLab they run only when the project variable `LEDGECLOSE_CI` is `1`, because the proxy in front of this GitLab refuses the runner's log upload.
+- Reproduce: `make eval`; `make demo`; `make factory`; `make test`; `make ci`. CI runs on GitLab: every push to `main` fires a GitLab webhook that starts AWS CodeBuild (`infra/setup_ci.py`). The build clones that commit, runs `ci/check.sh` (every unit test, then the stand-in eval, which fails on any wrong payment; offline, no model calls) and posts the result back as the commit's status, so the check shows next to each commit and on the Pipelines tab. A GitLab runner is not used because the proxy in front of this GitLab refuses a runner's job-log upload.
 
 ## P4 Actions, guard models & HITL
 
@@ -361,6 +361,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 | Amazon SES | close report and sign-off links by email; vendor email previews | `notify.py` |
 | Amazon EventBridge Scheduler | daily 06:00 IST close that emails the report | `infra/setup_schedule.py` |
 | AWS X-Ray | per-invoice step traces; trace map shows Bedrock, Guardrails, Verified Permissions | `xray.py` |
+| AWS CodeBuild | CI on every GitLab push: tests and stand-in eval, result posted as the GitLab commit status | `infra/setup_ci.py`, `ci/` |
 | Amazon CloudFront | ends TLS at the edge nearest the user, caches the hashed JS and CSS, passes HTML and /api through uncached | `infra/setup_cdn.py` |
 | AWS Lambda + ECR | the live service (function URL) from the same container | `deploy/deploy_lambda.sh` |
 

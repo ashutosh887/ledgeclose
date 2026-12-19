@@ -1,7 +1,7 @@
 DATA ?= data/standin
 OUT  ?= out/run
 
-.PHONY: practice eval score override baseline run demo test mutate india
+.PHONY: practice eval score override baseline run demo test mutate india ci
 
 practice:            ## regenerate the stand-in practice set (ours, synthetic)
 	uv run python scripts/make_practice.py --out data/standin
@@ -38,6 +38,9 @@ run:                 ## run on new data: make run DATA=<dir> (remembers payments
 
 test:
 	uv run pytest -q
+
+ci:                  ## the CI check, as CodeBuild runs it on every GitLab push: tests, then the stand-in eval
+	bash ci/check.sh
 
 mutate:              ## guard mutation testing: weaken each guard rule / verifier check in a temp copy, check the evals notice
 	test -f data/hard_plus/labels.csv || uv run python scripts/make_hard_set.py --out data/hard_plus --mutation-cases
