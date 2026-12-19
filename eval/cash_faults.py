@@ -142,7 +142,7 @@ def plant_cod_short(pack: Path, rng: random.Random, n: int) -> list[dict]:
     return labels
 
 
-def score(base: pd.DataFrame, planted: pd.DataFrame, labels: pd.DataFrame) -> dict:
+def score(base: pd.DataFrame, planted: pd.DataFrame, labels: pd.DataFrame, hops: pd.DataFrame | None = None) -> dict:
     def worst(df: pd.DataFrame) -> pd.Series:
         rank = {"closed": 0, "pending": 1, "wrong": 2}
         return df.assign(r=df.status.map(rank)).groupby("order_id").r.max()
@@ -158,9 +158,19 @@ def score(base: pd.DataFrame, planted: pd.DataFrame, labels: pd.DataFrame) -> di
                                   "not_in_close": sum(1 for i in ids if i not in p.index)}
     untouched = [i for i in b.index if i not in lab]
     changed = [i for i in untouched if p.get(i, b[i]) != b[i]]
+    # an order that shares a planted file (same settlement / remittance batch) can rightly change: its batch total no
+    # longer equals the bank credit. Those are batch neighbours; anything else that changes is a false alarm.
+    planted_files = {f.split("/")[-1] for f in labels.get("file", pd.Series(dtype=str)).dropna()}
+    near: set[str] = set()
+    if hops is not None and len(hops) and planted_files:
+        hf = hops.assign(fname=hops["file"].astype(str).str.split("/").str[-1])
+        near = set(hf[hf.fname.isin(planted_files)].order_id.astype(str))
+    nb = [i for i in changed if i in near]
+    fa = [i for i in changed if i not in near]
     out["untouched_orders"] = len(untouched)
-    out["untouched_changed"] = len(changed)
-    out["untouched_changed_examples"] = changed[:10]
+    out["batch_neighbours_flagged"] = len(nb)
+    out["false_alarms"] = len(fa)
+    out["false_alarm_examples"] = fa[:10]
     tot = sum(v["planted"] for v in out["by_fault"].values())
     out["recall"] = round(sum(v["caught"] for v in out["by_fault"].values()) / tot, 4) if tot else None
     return out
@@ -189,7 +199,8 @@ def main() -> None:
     lab.to_csv(work / "labels.csv", index=False)
     cash_close.run(mp, work / "planted", legs=legs)
     res = score(pd.read_csv(base_out / "orders.csv", dtype={"order_id": str}),
-                pd.read_csv(work / "planted" / "orders.csv", dtype={"order_id": str}), lab)
+                pd.read_csv(work / "planted" / "orders.csv", dtype={"order_id": str}), lab,
+                pd.read_csv(work / "planted" / "hops.csv", dtype={"order_id": str}, usecols=["order_id", "file"]))
     res["seconds"] = round(time.perf_counter() - t0, 1)
     (work / "score.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
