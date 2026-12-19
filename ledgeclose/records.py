@@ -68,7 +68,7 @@ def load(data: Path) -> Close:
     t = {}
     for k, f in FILES.items():
         p = data / f
-        t[k] = canon(pd.read_csv(p, dtype=str, keep_default_na=False)) if p.exists() else pd.DataFrame()
+        t[k] = canon(pd.read_csv(p, dtype=str, keep_default_na=False)) if p.exists() and p.stat().st_size > 0 else pd.DataFrame()
     c = Close(t)
     g = c.g
     for r in t["companies"].to_dict("records"):

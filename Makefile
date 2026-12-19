@@ -25,3 +25,6 @@ run:                 ## run on new data: make run DATA=<dir>
 
 test:
 	uv run pytest -q
+
+demo:                ## the three stress tests: dirty input, poisoned action, trace autopsy
+	uv run python scripts/stress_tests.py

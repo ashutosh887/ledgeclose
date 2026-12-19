@@ -85,7 +85,7 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
                 tr.step(iid, fn.__name__, {"po_id": inv.get("po_id")}, f.__dict__, tm["ms"])
                 findings.append(f)
             with tr.timed() as tm:
-                f = dup.check(inv) if all(x.ok for x in findings) else skills.Finding("check_duplicate", True, detail="skipped: already held")
+                f = dup.check(inv)  # every invoice is indexed, held or not, so a copy of a held bill is never paid
             tr.step(iid, "check_duplicate", {"invoice_no": inv.get("invoice_no")}, f.__dict__, tm["ms"])
             findings.append(f)
         with tr.timed() as tm:
