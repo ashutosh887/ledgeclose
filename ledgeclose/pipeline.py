@@ -158,6 +158,8 @@ def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str
             v = skills.validate_record(c, inv)
         tr.step(iid, "validate_record", {k: inv.get(k) for k in ("vendor_id", "company_id", "po_id", "total_amount")}, v.__dict__, tm["ms"])
         findings.append(v)
+        if not v.ok:
+            dup.remember(inv)  # a held unreadable original still blocks a clean copy later
         if v.ok:
             for fn in (skills.match_po, skills.match_receipt, skills.check_price, skills.check_gst, skills.check_bank):
                 with tr.timed() as tm:

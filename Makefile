@@ -22,6 +22,9 @@ override:            ## make override INV=<id> LABEL=pay|hold PROBLEM=<type>: a 
 
 MEMORY ?= out/memory.sqlite
 
+ingest:              ## PDF invoices to invoices.csv: make ingest PDFS=<dir> DATA=<dataset dir> BASE=<csv dataset with the other files>
+	uv run python -m ledgeclose.ingest --pdfs $(PDFS) --out $(DATA)/invoices.csv --base $(BASE)
+
 run:                 ## run on new data: make run DATA=<dir> (remembers payments across runs in $(MEMORY))
 	uv run python -m ledgeclose.pipeline --data $(DATA) --out $(OUT) --memory $(MEMORY)
 

@@ -43,3 +43,11 @@ def test_all_three_stress_tests_pass(report):
 
 def test_zero_byte_invoices_does_not_crash(report):
     assert all(ok for _, n, ok in report.checks if n == KNOWN_CRASH)
+
+
+def test_copy_of_unreadable_original_is_not_paid():
+    from ledgeclose import skills
+    d = skills.DuplicateIndex()
+    d.remember({"invoice_id": "A", "vendor_id": "V1", "invoice_no": "INV-9", "po_id": "P1", "total_amount": "#VALUE!"})
+    f = d.check({"invoice_id": "B", "vendor_id": "V1", "invoice_no": "inv 9", "po_id": "P1", "total_amount": 100.0})
+    assert not f.ok and f.code == "duplicate"

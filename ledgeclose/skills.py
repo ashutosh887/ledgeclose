@@ -23,6 +23,10 @@ class Finding:
 
 
 def validate_record(c: Close, inv: dict) -> Finding:
+    # rows read from a PDF carry extraction_ok; a row the extractor did not trust is never paid on (CSV rows lack the column)
+    if str(inv.get("extraction_ok", "")).strip().lower() in {"false", "0", "no"}:
+        return Finding("validate_record", False, "extraction", f"read from PDF but not trusted: {inv.get('extraction_reason') or 'no reason given'}",
+                       {"extraction_reason": inv.get("extraction_reason", "")})
     bad = [k for k in ("qty", "unit_price", "taxable_amount", "gst_rate", "gst_amount", "total_amount") if num(inv.get(k)) is None]
     missing = [k for k in ("invoice_id", "vendor_id", "company_id", "bank_account", "ifsc") if not inv.get(k)]
     if bad or missing:
@@ -121,3 +125,18 @@ class DuplicateIndex:
         if inv.get("po_id"):
             self.by_po_amt[k2] = inv["invoice_id"]
         return Finding("check_duplicate", True)
+
+    def remember(self, inv: dict) -> None:
+        """Index a bill that failed validation (unreadable, extraction failed) so a clean copy
+        arriving later is still caught as a duplicate. Only keys that can be read are indexed."""
+        vid, no = inv.get("vendor_id"), inv.get("invoice_no")
+        if not vid or not isinstance(vid, str):
+            return
+        if no and isinstance(no, str) and _norm_no(no):
+            self.by_no.setdefault((vid, _norm_no(no)), inv["invoice_id"])
+        try:
+            total = num(inv.get("total_amount"))
+        except Exception:
+            total = None
+        if inv.get("po_id") and total is not None:
+            self.by_po_amt.setdefault((vid, inv.get("po_id", ""), round(total, 2)), inv["invoice_id"])

@@ -44,7 +44,7 @@ ACCT_ROUND = "Rounding difference"
 ACCT_IC_CLEAR = "Intercompany elimination clearing"
 
 # Holds whose invoice is not a genuine liability: never booked to AP (and never reduce GRNI).
-NOT_BOOKED = {"duplicate", "poisoned", "dirty_record", "unknown_vendor", "unknown_company", "arithmetic", "memory_prior_payment"}
+NOT_BOOKED = {"duplicate", "poisoned", "dirty_record", "unknown_vendor", "unknown_company", "arithmetic", "memory_prior_payment", "extraction"}
 
 JOURNAL_COLS = ["entry_id", "company_id", "date", "account", "debit_paise", "credit_paise", "debit", "credit",
                 "invoice_id", "po_id", "vendor_id", "memo"]
