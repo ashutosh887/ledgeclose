@@ -207,7 +207,8 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 - What runs: `ledgeclose/pipeline.py` end to end: three-way match, pay / hold / ask, exception list, intercompany eliminations, accruals, per-company trial balance and close checklist (`ledgeclose/close.py`).
 - Proof: hard set live 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off, books balanced for all 25 companies; offline 98.67%. Stand-in set 0 wrong payments, 390 / 390, 100.00% after sign-off. 100,000 invoices: 0 wrong payments, 21.2 s. Iteration 0 floor: 259 wrong payments on the stand-in set, crashes on the hard set.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live` (live) or with `LEDGECLOSE_OFFLINE=1`.
-- Not yet: not run on the organiser's Close data (not available to us); synthetic sets only.
+- Order to cash, on the organiser's Track 06 pack: 193,025 orders traced from sale to bank credit in 36 s; 188,640 closed, 3,167 pending (their settlement file or bank statement is missing, so they wait instead of being forced), 1,218 wrong, each with a reason code and the step where the money broke. Every planted problem type in the pack is found (see "Order-to-cash close" above).
+- Not yet: the pack has no vendor invoices, so the payables close is scored on our two synthetic sets only.
 
 ## P2 Skills & context graph grounding
 
@@ -218,7 +219,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 ## P3 Verification, evals & post-deploy loop
 
 - What runs: a deterministic verification gate before every payment: the verifier (`ledgeclose/verifier.py`, a separate code path, not a model), the local Cedar guard and Verified Permissions. A repeatable eval set with severity tiers (`eval/run_eval.py`: wrong payment, unbalanced books and a planted problem in the sign-off queue are blockers; missed planted problem major; false alarm minor; pass = 0 blockers and >= 85% after sign-off), on two labelled sets, one written without reading the detector code. Step-level tracing of every invoice (`traces/<run_id>.jsonl`: inputs, output, latency, cost, model per step). Post-deploy loop: `make override` turns a controller correction into a regression case scored by every `make eval`; `make factory` (`ledgeclose/factory.py`) mines failures, proposes rule changes only as bounded edits to `ledgeclose/rules.json`, re-runs every set and regression case in a fresh process, and accepts a change only with 0 blockers and no regression.
-- Proof: hard set 0 blockers live and offline; stress tests 51 / 51 (`make demo`); unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
+- Proof: hard set 0 blockers live and offline; cash close planted-fault eval 165 of 166 caught with 0 false alarms across 180,871 untouched orders (`eval/cash_faults.py`); stress tests 51 / 51 (`make demo`); 256 unit tests pass (`make test`); the factory rejects a candidate that would cause a wrong payment (`tests/test_factory.py`).
 - Reproduce: `make eval`; `make demo`; `make factory`; `make test`.
 - Not yet: no real controller override recorded yet, so the regression folder is empty and the factory has applied nothing.
 
@@ -232,7 +233,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`): it r
 ## P5 Latency, unit economics & impact
 
 - What runs: model routing and budgets in `ledgeclose/llm.py`: small tier Claude Haiku 5.5 only for notes the rules cannot classify (12 calls on 601 invoices); large tier Claude Opus 5.5 only for hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run); numbers in its sentence are checked against the facts, else a template is used. A per-run budget checked in code before each call against its worst case. Concurrency for every network call. Cost and latency per step in the trace.
-- Proof: live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out); offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
+- Proof: cash close 193,025 orders in 36 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order; live hard set $0.000016 per invoice (about ₹0.0014) and 11.1 s for 601 invoices; one Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out); offline 0.21 ms per invoice; 100,000 invoices in 21.2 s on a laptop. Touchless (paid with no human): 63% on the hard set, 64% on the stand-in set, with 0 wrong payments.
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): at 2,000 invoices a quarter, if a person spends m minutes per invoice today, LedgeClose removes about 0.63 x 2,000 x m minutes of handling per quarter and turns the rest into an exception list with reasons; for m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 - Not yet: guard and model prices are list prices, not confirmed against the account's bill.
@@ -257,9 +258,7 @@ Every resource is named with a prefix and tagged; scripts read both from the env
 
 ## Not built yet (open work, in order)
 
-- UI: a landing page, a day-one close home screen, and a full shadcn pass on every screen (in progress).
-- The live link runs an older image: redeploy with the cash close screens (results computed at build time, so no cold-start wait).
-- The live link has no login. It serves only synthetic data, plus aggregate cash results.
+- The live link has no login.
 - Bank narrations the rules cannot parse are not yet read by a model (Haiku).
 - Returned prepaid orders with no refund are not checked (the pack gives no refund deadline).
 - Multi-page PDF invoices: a PDF with more than one page is held (asynchronous Textract via S3 is not built). Single-page PDFs are read.

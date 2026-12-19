@@ -79,11 +79,11 @@ export default function Landing() {
           {numbers && (
             <figure className="rounded-xl bg-card p-6 ring-1 ring-foreground/10 sm:p-7" aria-label="Latest run">
               <figcaption className="text-[13px] text-muted-foreground">
-                Latest run, <span className="id">{s.data}</span>, snapshot <span className="num">{fmtDate(cash.period.snapshot)}</span>
+                Latest close. Orders to the cash snapshot of <span className="num">{fmtDate(cash.period.snapshot)}</span>; vendor invoices from <span className="id">{s.data}</span>.
               </figcaption>
               <dl className="num mt-5 text-[15px]">
                 <div className="flex items-baseline justify-between gap-4 border-b py-3">
-                  <dt className="text-muted-foreground">Customer orders reconciled</dt>
+                  <dt className="text-muted-foreground">Customer orders traced to the bank<span className="mt-0.5 block text-[12px]">{fmtInt(cash.closed)} closed, {fmtInt(cash.pending)} pending, {fmtInt(cash.wrong)} wrong</span></dt>
                   <dd className="text-[22px] font-semibold tracking-tight">{fmtInt(cash.orders)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-4 py-3">
