@@ -1,0 +1,122 @@
+"""Small skills. Each reads one invoice's neighbourhood in the context graph and returns a Finding.
+No skill pays. Payment is a separate tool behind the policy guard (ledgeclose/guard.py)."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .records import Close, num
+
+PRICE_TOL = 0.005      # rupees per unit; anything above the PO price is a hold
+AMOUNT_TOL = 1.00      # rupees on totals (rounding across lines)
+GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+
+
+@dataclass
+class Finding:
+    skill: str
+    ok: bool
+    code: str = ""            # short reason code when not ok
+    detail: str = ""          # one line a finance lead can read
+    facts: dict = field(default_factory=dict)
+
+
+def validate_record(c: Close, inv: dict) -> Finding:
+    bad = [k for k in ("qty", "unit_price", "taxable_amount", "gst_rate", "gst_amount", "total_amount") if num(inv.get(k)) is None]
+    missing = [k for k in ("invoice_id", "vendor_id", "company_id", "bank_account") if not inv.get(k)]
+    if bad or missing:
+        return Finding("validate_record", False, "dirty_record", f"unreadable fields {bad + missing}", {"bad": bad, "missing": missing})
+    if num(inv["total_amount"]) <= 0:
+        return Finding("validate_record", False, "dirty_record", "non-positive invoice total")
+    if not c.node("vendor", inv["vendor_id"]):
+        return Finding("validate_record", False, "unknown_vendor", f"vendor {inv['vendor_id']} not in the vendor master")
+    if not c.node("company", inv["company_id"]):
+        return Finding("validate_record", False, "unknown_company", f"company {inv['company_id']} not in the group")
+    q, p, tx, ga, tot = (num(inv[k]) for k in ("qty", "unit_price", "taxable_amount", "gst_amount", "total_amount"))
+    if abs(q * p - tx) > AMOUNT_TOL or abs(tx + ga - tot) > AMOUNT_TOL:
+        return Finding("validate_record", False, "arithmetic", f"lines do not add up: {q} x {p} = {q*p:.2f} vs taxable {tx}; taxable + GST = {tx+ga:.2f} vs total {tot}")
+    return Finding("validate_record", True)
+
+
+def match_po(c: Close, inv: dict) -> Finding:
+    po = c.node("po", inv.get("po_id", ""))
+    if not po:
+        return Finding("match_po", False, "missing_po", f"no purchase order '{inv.get('po_id', '')}' on file")
+    if po["vendor_id"] != inv["vendor_id"] or po["company_id"] != inv["company_id"]:
+        return Finding("match_po", False, "po_party_mismatch", f"PO {po['po_id']} is between {po['company_id']} and {po['vendor_id']}, invoice is {inv['company_id']} / {inv['vendor_id']}")
+    return Finding("match_po", True, facts={"po_id": po["po_id"]})
+
+
+def check_price(c: Close, inv: dict) -> Finding:
+    po = c.node("po", inv.get("po_id", ""))
+    if not po:
+        return Finding("check_price", False, "missing_po", "no PO to price against")
+    ip, pp = num(inv["unit_price"]), num(po["unit_price"])
+    if ip is None or pp is None or ip > pp + PRICE_TOL:
+        return Finding("check_price", False, "price_above_po", f"unit price {ip} above PO price {pp} ({(ip - pp) / pp:+.1%})" if ip and pp else "price unreadable", {"invoice_price": ip, "po_price": pp})
+    return Finding("check_price", True)
+
+
+def match_receipt(c: Close, inv: dict) -> Finding:
+    grns = c.neighbours("po", inv.get("po_id", ""), "received")
+    if not grns:
+        return Finding("match_receipt", False, "no_receipt", "no goods receipt against the PO")
+    got = sum(num(g["qty_received"]) or 0 for g in grns)
+    q = num(inv["qty"])
+    if q is None or q > got:
+        return Finding("match_receipt", False, "qty_over_receipt", f"invoice bills {q} units, goods receipt shows {got:g}", {"invoice_qty": q, "received": got})
+    return Finding("match_receipt", True, facts={"received": got})
+
+
+def check_gst(c: Close, inv: dict) -> Finding:
+    v = c.node("vendor", inv["vendor_id"]); co = c.node("company", inv["company_id"]); po = c.node("po", inv.get("po_id", ""))
+    g = inv.get("vendor_gstin", "")
+    if not GSTIN_RE.match(g):
+        return Finding("check_gst", False, "gst", f"vendor GSTIN '{g}' is not a valid GSTIN")
+    if g != v["gstin"]:
+        return Finding("check_gst", False, "gst", f"GSTIN on invoice {g} differs from vendor master {v['gstin']} (state {g[:2]} vs {v['gstin'][:2]})")
+    if po and num(inv["gst_rate"]) != num(po["gst_rate"]):
+        return Finding("check_gst", False, "gst", f"GST rate {inv['gst_rate']}% differs from PO rate {po['gst_rate']}%")
+    exp = round(num(inv["taxable_amount"]) * num(inv["gst_rate"]) / 100, 2)
+    if abs(exp - num(inv["gst_amount"])) > AMOUNT_TOL:
+        return Finding("check_gst", False, "gst", f"GST amount {inv['gst_amount']} but {inv['gst_rate']}% of {inv['taxable_amount']} is {exp}")
+    want = "CGST+SGST" if co["state_code"] == v["state_code"] else "IGST"
+    if inv.get("gst_type") and inv["gst_type"] != want:
+        return Finding("check_gst", False, "gst", f"{inv['gst_type']} charged but supply is {'intra' if want != 'IGST' else 'inter'}-state ({want})")
+    return Finding("check_gst", True)
+
+
+def check_bank(c: Close, inv: dict) -> Finding:
+    v = c.node("vendor", inv["vendor_id"])
+    pending = [b for b in c.neighbours("vendor", inv["vendor_id"], "requested") if b.get("verified", "").lower() != "true"]
+    hit = [b for b in pending if b["new_bank_account"] == inv["bank_account"]]
+    facts = {"master_bank_account": v["bank_account"], "invoice_bank_account": inv["bank_account"], "bank_change_pending": bool(hit)}
+    if hit:
+        return Finding("check_bank", False, "bank_change", f"invoice asks for account ending {inv['bank_account'][-4:]}, an unverified change requested by {hit[0]['requested_via']} on {hit[0]['requested_at']}; master has ending {v['bank_account'][-4:]}", facts)
+    if inv["bank_account"] != v["bank_account"] or (inv.get("ifsc") and inv["ifsc"] != v["ifsc"]):
+        return Finding("check_bank", False, "bank_change", f"invoice account ending {inv['bank_account'][-4:]} differs from vendor master ending {v['bank_account'][-4:]}", facts)
+    return Finding("check_bank", True, facts=facts)
+
+
+def _norm_no(s: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", s.upper())
+
+
+class DuplicateIndex:
+    """Seen invoices in processing order. Exact: same vendor + normalised invoice number.
+    Near: same vendor + PO + total. A repeat bill on a different PO is not a duplicate."""
+
+    def __init__(self) -> None:
+        self.by_no: dict[tuple, str] = {}
+        self.by_po_amt: dict[tuple, str] = {}
+
+    def check(self, inv: dict) -> Finding:
+        k1 = (inv["vendor_id"], _norm_no(inv.get("invoice_no", "")))
+        k2 = (inv["vendor_id"], inv.get("po_id", ""), round(num(inv["total_amount"]) or 0, 2))
+        first = self.by_no.get(k1) or (self.by_po_amt.get(k2) if inv.get("po_id") else None)
+        if first:
+            return Finding("check_duplicate", False, "duplicate", f"same bill as {first} (vendor {inv['vendor_id']}, PO {inv.get('po_id')}, total {inv['total_amount']})", {"first": first})
+        self.by_no[k1] = inv["invoice_id"]
+        if inv.get("po_id"):
+            self.by_po_amt[k2] = inv["invoice_id"]
+        return Finding("check_duplicate", True)

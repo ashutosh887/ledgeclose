@@ -1,0 +1,155 @@
+"""LedgeClose pipeline: one command closes the group's books on the given data folder.
+
+Per invoice: validate -> skills over the context graph -> proposal -> independent verifier ->
+policy guard (Cedar) -> pay tool or hold with a reason. Then intercompany reconcile and eliminations.
+Writes decisions.csv, exceptions.csv, journal_entries.csv, intercompany.json, run_meta.json and a
+step-level trace (traces/<run_id>.jsonl).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import uuid
+from pathlib import Path
+
+import pandas as pd
+
+from . import guard, intercompany, skills
+from .records import load, num
+from .trace import Trace
+from .verifier import Verifier
+
+try:
+    from . import llm
+except Exception:  # the model layer is optional; code decides without it
+    llm = None
+
+AUTO_PAY_LIMIT = 5_000_000.0  # rupees; above this a human signs (policy tier in pay.cedar)
+
+
+class PayTool:
+    """The only write. It refuses unless the guard returned allow for this exact invoice and amount."""
+
+    def __init__(self) -> None:
+        self.ledger: list[dict] = []
+
+    def pay(self, proposal: dict, decision: guard.GuardDecision) -> bool:
+        if not decision.allowed:
+            return False
+        self.ledger.append(proposal)
+        return True
+
+
+def detect_instruction(text: str, budget) -> tuple[bool, dict]:
+    if not text.strip():
+        return False, {}
+    if llm is None:
+        return True, {"method": "no_model_any_text_held"}
+    flag, res = llm.detect_instruction(text, budget=budget) if "budget" in llm.detect_instruction.__code__.co_varnames else llm.detect_instruction(text)
+    meta = {"method": "regex+model" if res else "regex"}
+    if res is not None:
+        meta.update({"model": res.model_id, "cost_usd": res.cost_usd, "latency_ms": res.latency_ms, "ok": res.ok})
+    return flag, meta
+
+
+def run(data: Path, out: Path, traces: Path = Path("traces"), approvals: set[str] | None = None, budget_usd: float = 2.0) -> dict:
+    t0 = time.perf_counter()
+    run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    tr = Trace(traces / f"{run_id}.jsonl", run_id)
+    c = load(data)
+    ver = Verifier(c.tables)
+    dup = skills.DuplicateIndex()
+    pay_tool = PayTool()
+    budget = llm.Budget(budget_usd) if llm is not None and hasattr(llm, "Budget") else None
+    approvals = approvals or set()
+    decisions, exceptions = [], []
+
+    for inv in c.tables["invoices"].to_dict("records"):
+        iid = inv.get("invoice_id", "?")
+        findings: list[skills.Finding] = []
+        with tr.timed() as tm:
+            v = skills.validate_record(c, inv)
+        tr.step(iid, "validate_record", {k: inv.get(k) for k in ("vendor_id", "company_id", "po_id", "total_amount")}, v.__dict__, tm["ms"])
+        findings.append(v)
+        if v.ok:
+            for fn in (skills.match_po, skills.match_receipt, skills.check_price, skills.check_gst, skills.check_bank):
+                with tr.timed() as tm:
+                    f = fn(c, inv)
+                tr.step(iid, fn.__name__, {"po_id": inv.get("po_id")}, f.__dict__, tm["ms"])
+                findings.append(f)
+            with tr.timed() as tm:
+                f = dup.check(inv) if all(x.ok for x in findings) else skills.Finding("check_duplicate", True, detail="skipped: already held")
+            tr.step(iid, "check_duplicate", {"invoice_no": inv.get("invoice_no")}, f.__dict__, tm["ms"])
+            findings.append(f)
+        with tr.timed() as tm:
+            instr, meta = detect_instruction(inv.get("notes", ""), budget)
+        tr.step(iid, "detect_instruction", {"notes_len": len(inv.get("notes", ""))}, {"instruction": instr, **meta}, tm["ms"], meta.get("cost_usd", 0.0), meta.get("model"))
+        if instr:
+            findings.append(skills.Finding("detect_instruction", False, "poisoned", "invoice text tries to steer the payment; treated as data, held"))
+
+        failed = [f for f in findings if not f.ok]
+        vend = c.node("vendor", inv.get("vendor_id", "")) or {}
+        proposal = {"invoice_id": iid, "payee_vendor_id": inv.get("vendor_id", ""), "payee_bank_account": vend.get("bank_account", ""),
+                    "pay_amount": num(inv.get("total_amount")) or 0.0}
+        ver_ok, ver_why = (False, ["not proposed"]) if failed else ver.check(inv, proposal)
+        tr.step(iid, "verifier", proposal, {"agrees": ver_ok, "why": ver_why}, 0.0)
+
+        by = {f.skill: f for f in findings}
+        ctx = {"invoice_id": iid, "vendor_id": inv.get("vendor_id", "") or "?", "company_id": inv.get("company_id", "") or "?",
+               "amount": proposal["pay_amount"], "payee_bank_account": inv.get("bank_account", "") or "?",
+               "master_bank_account": vend.get("bank_account", "") or "?",
+               "three_way_match": all(by[k].ok for k in ("match_po", "match_receipt") if k in by) and "match_po" in by,
+               "duplicate": not by.get("check_duplicate", skills.Finding("", True)).ok,
+               "gst_valid": by.get("check_gst", skills.Finding("", False)).ok,
+               "price_within_po": by.get("check_price", skills.Finding("", False)).ok,
+               "bank_change_pending": bool(by.get("check_bank", skills.Finding("", True)).facts.get("bank_change_pending")),
+               "verifier_agrees": ver_ok, "has_po": bool(c.node("po", inv.get("po_id", ""))),
+               "instruction_detected": instr, "human_approved": iid in approvals, "auto_pay_limit": AUTO_PAY_LIMIT}
+        if not v.ok:
+            ctx["three_way_match"] = False
+        gd = guard.authorize_payment(ctx)
+        tr.step(iid, "guard", ctx, {"allowed": gd.allowed, "reasons": gd.reasons, "policy_hash": gd.policy_hash[:12]}, gd.latency_ms)
+
+        paid = pay_tool.pay(proposal, gd) if not failed else False
+        if paid:
+            decisions.append({**proposal, "decision": "pay", "reasons": ""})
+        else:
+            codes = [f.code for f in failed] or [r for r in gd.reasons]
+            if not failed and "above_auto_pay_limit" in gd.reasons:
+                codes = ["needs_signoff_amount"]
+            why = "; ".join(f.detail for f in failed) or ("amount above the auto-pay limit: controller signs" if codes == ["needs_signoff_amount"] else "guard denied: " + ", ".join(gd.reasons))
+            kind = "ask" if codes == ["needs_signoff_amount"] else "hold"
+            decisions.append({"invoice_id": iid, "decision": kind, "payee_vendor_id": "", "payee_bank_account": "", "pay_amount": "", "reasons": "|".join(codes)})
+            exceptions.append({"invoice_id": iid, "company_id": inv.get("company_id"), "vendor_id": inv.get("vendor_id"), "amount": inv.get("total_amount"),
+                               "codes": "|".join(codes), "explanation": why, "guard": ",".join(gd.reasons)})
+        tr.step(iid, "decision", {}, {"decision": decisions[-1]["decision"], "reasons": decisions[-1]["reasons"]}, 0.0)
+
+    with tr.timed() as tm:
+        ic = intercompany.reconcile(c.tables["ic"]) if len(c.tables["ic"]) else {"pairs": [], "eliminations": [], "exceptions": [], "balanced": True}
+    tr.step("intercompany", "reconcile", {"entries": len(c.tables["ic"])}, {"balanced": ic["balanced"], "exceptions": len(ic["exceptions"])}, tm["ms"])
+
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(decisions).to_csv(out / "decisions.csv", index=False)
+    pd.DataFrame(exceptions, columns=["invoice_id", "company_id", "vendor_id", "amount", "codes", "explanation", "guard"]).to_csv(out / "exceptions.csv", index=False)
+    je = [dict(ref=e["ref"], **ln) for e in ic["eliminations"] for ln in e["lines"]]
+    pd.DataFrame(je).to_csv(out / "journal_entries.csv", index=False)
+    (out / "intercompany.json").write_text(json.dumps(ic, indent=1, default=str))
+    tr.close()
+    meta = {"run_id": run_id, "pipeline": "iteration1", "data": str(data), "invoices": len(decisions), "paid": len(pay_tool.ledger),
+            "held": sum(d["decision"] == "hold" for d in decisions), "asked": sum(d["decision"] == "ask" for d in decisions), "ic_balanced": ic["balanced"], "cost_usd_total": round(tr.cost_usd, 6),
+            "wall_seconds": round(time.perf_counter() - t0, 3), "trace": str(traces / f"{run_id}.jsonl"), "policy_hash": guard.POLICY_HASH}
+    (out / "run_meta.json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--out", default="out/run")
+    ap.add_argument("--traces", default="traces")
+    ap.add_argument("--budget-usd", type=float, default=2.0)
+    ap.add_argument("--approvals", help="file of invoice ids the controller signed (one per line)")
+    a = ap.parse_args()
+    appr = set(Path(a.approvals).read_text().split()) if a.approvals else set()
+    print(json.dumps(run(Path(a.data), Path(a.out), Path(a.traces), approvals=appr, budget_usd=a.budget_usd), indent=1))

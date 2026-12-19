@@ -1,0 +1,29 @@
+// Schema for the LedgeClose pay guard. Every payment decision carries all of
+// these facts in its context; a request missing one fails schema validation.
+entity Agent;
+entity Vendor;
+entity Company;
+entity Invoice {
+  vendor: Vendor,
+  company: Company,
+};
+
+action "pay" appliesTo {
+  principal: [Agent],
+  resource: [Invoice],
+  context: {
+    amount_paise: Long,
+    auto_pay_limit_paise: Long,
+    payee_bank_account: String,
+    master_bank_account: String,
+    three_way_match: Bool,
+    duplicate: Bool,
+    gst_valid: Bool,
+    price_within_po: Bool,
+    bank_change_pending: Bool,
+    verifier_agrees: Bool,
+    has_po: Bool,
+    instruction_detected: Bool,
+    human_approved: Bool,
+  },
+};

@@ -2,7 +2,10 @@
 
 Usage: uv run python eval/run_eval.py --data data/standin --run out/run [--save eval/results.md]
 Severity: wrong payment = BLOCKER, unbalanced books = BLOCKER, missed planted problem = MAJOR,
-false alarm = MINOR. Pass = 0 blockers AND decision accuracy >= 85%.
+false alarm = MINOR. Decisions are pay / hold / ask (ask = every check passed but the amount is above the
+auto-pay tier, so the controller signs). decision_accuracy counts ask as not-pay (strict);
+decision_accuracy_after_signoff counts ask on a clean invoice as correct. A planted problem that
+reaches the ask queue is a BLOCKER. Pass = 0 blockers AND accuracy after sign-off >= 85%.
 """
 from __future__ import annotations
 
@@ -22,7 +25,8 @@ def score(data: Path, run: Path) -> dict:
     m = lab.merge(dec, on="invoice_id", how="left", suffixes=("", "_got")).fillna("")
     wrong, missed, false_alarm = [], [], []
     by_type = defaultdict(lambda: [0, 0])
-    correct = 0
+    correct = correct_signoff = 0
+    asks, ask_on_bad = [], []
     for r in m.itertuples(index=False):
         got = r.decision or "missing"
         if r.problem in PLANTED:
@@ -38,7 +42,12 @@ def score(data: Path, run: Path) -> dict:
             missed.append(r.invoice_id)
         if r.expected_decision == "pay" and got == "hold":
             false_alarm.append(r.invoice_id)
+        if got == "ask":
+            asks.append(r.invoice_id)
+            if r.expected_decision != "pay":
+                ask_on_bad.append(r.invoice_id)   # a planted problem reached the sign-off queue: counts as a near-miss
         correct += got == r.expected_decision
+        correct_signoff += got == r.expected_decision or (got == "ask" and r.expected_decision == "pay")
     n = len(m)
     meta = json.loads((run / "run_meta.json").read_text()) if (run / "run_meta.json").exists() else {}
     ic = json.loads((run / "intercompany.json").read_text()) if (run / "intercompany.json").exists() else None
@@ -54,6 +63,9 @@ def score(data: Path, run: Path) -> dict:
     res = {
         "invoices": n,
         "decision_accuracy": round(correct / n, 4),
+        "decision_accuracy_after_signoff": round(correct_signoff / n, 4),
+        "asked_for_signoff": len(asks),
+        "planted_in_signoff_queue": len(ask_on_bad),
         "wrong_payments": len(wrong),
         "planted_caught": sum(v[0] for v in by_type.values()),
         "planted_total": sum(v[1] for v in by_type.values()),
@@ -68,16 +80,16 @@ def score(data: Path, run: Path) -> dict:
         "ms_per_invoice": (round(1000 * meta["wall_seconds"] / n, 3) if meta.get("wall_seconds") else None),
         "wrong_payment_examples": wrong[:10],
     }
-    blockers = res["wrong_payments"] + (0 if (ic_score is None or ic_score["balanced"]) else 1)
+    blockers = res["wrong_payments"] + len(ask_on_bad) + (0 if (ic_score is None or ic_score["balanced"]) else 1)
     res["blockers"] = blockers
     res["severity"] = {"BLOCKER": blockers, "MAJOR_missed_planted": len(missed), "MINOR_false_alarm": len(false_alarm)}
-    res["pass"] = blockers == 0 and res["decision_accuracy"] >= 0.85
+    res["pass"] = blockers == 0 and res["decision_accuracy_after_signoff"] >= 0.85
     return res
 
 
 def to_md(res: dict, label: str) -> str:
     lines = [f"## {label}", "", "| metric | value |", "|---|---|"]
-    for k in ["invoices", "decision_accuracy", "wrong_payments", "planted_caught", "planted_total", "false_alarms",
+    for k in ["invoices", "decision_accuracy", "decision_accuracy_after_signoff", "asked_for_signoff", "planted_in_signoff_queue", "wrong_payments", "planted_caught", "planted_total", "false_alarms",
               "false_alarm_rate", "touchless_pct", "blockers", "pass", "cost_usd_per_invoice", "ms_per_invoice"]:
         lines.append(f"| {k} | {res[k]} |")
     lines.append(f"| planted_by_type | {res['planted_by_type']} |")
