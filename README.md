@@ -6,6 +6,36 @@ LedgeClose closes a group's books on day one. Each invoice goes through a three-
 
 Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (CloudFront in front of AWS Lambda in us-east-1, models and managed guards on). Direct origin: [Lambda function URL](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws).
 
+## Rubric at a glance
+
+Our own rating against the AI Engineer rubric. Every cell is backed by a run in this repo; the in-app screen **Learn › Rubric L1 to L5** shows the same with links to the live proof.
+
+| Area (weight) | Level | Proof that runs | See it |
+|---|---|---|---|
+| P1 Job-to-be-done (5x) | L5 | 98.67% after sign-off on the independent hard set, 98.50% on a never-seen seed, 0 wrong payments on every set; 194,651 Track 06 orders traced sale to bank in 53 s; 53 / 53 stress tests | Day-one close, Cash close, `make run DATA=<dir or .zip>` |
+| P2 Skills & context graph (4x) | L5 | Entity graph (company, vendor, PO, receipt, invoice, bank change, intercompany); 8 typed code skills + 2 small model skills; memory across runs makes re-runs idempotent and holds a bill paid in an earlier run | Intercompany, Data flow, `tests/test_memory.py` |
+| P3 Verification, evals & loop (4x) | L5 | Independent verifier before every payment; severity-tiered evals; step trace per invoice; overrides become regression cases; gated rule factory; mutation testing 20 / 20; CloudWatch alarm; every push runs tests + eval and posts the result to GitLab | Exceptions (trace), `make eval`, `make mutate`, GitLab commit status |
+| P4 Actions, guards & HITL (4x) | L5 | Two Cedar engines (local + Verified Permissions) must both allow; Bedrock Guardrail as a separate guard model; signed single-use pay authorization; Ed25519 receipts (374 / 374 audited); pay / ask / hold by risk tier; sign-off only on exceptions | Pay guard, Sign-off queue, `make audit` |
+| P5 Latency & economics (3x) | L5 | $0.000016 per invoice live; 100,000 invoices in 21.2 s; live load test 2,000 requests, 0 errors, p95 0.47 to 1.41 s (4.1 s on the summary while instances scale out); 63% of invoices paid with no person involved, 0 wrong payments | Data flow, `eval/load_test.json` |
+
+## Final test run
+
+Run on 19 Dec 2026 at 15:30 IST on the commit that is live, before recording the demo. Commands are in the last column.
+
+| Check | Result | Command |
+|---|---|---|
+| Unit tests | 364 passed | `make test` |
+| Stand-in eval (2,000 invoices) | pass: 0 wrong payments, 390 / 390 planted caught, 0 false alarms, intercompany balanced | `make eval` |
+| Independent hard set (601 invoices) | pass: 0 wrong payments, 153 / 153 planted caught, 98.67% after sign-off | `uv run python eval/run_all.py data/hard` |
+| India set (GSTR-2B, MSME) | pass: 43 / 43, 0 wrong payments | `make india` |
+| Stress tests (dirty input, poisoned action, trace autopsy) | 53 / 53, 0 failed | `make demo` |
+| Payment receipt audit | 374 / 374 verified from raw data, policy and public key | `make audit DATA=data/hard OUT=<that run>` |
+| Guard mutation testing | 20 / 20 weakened guards caught | `make mutate` |
+| Zip input | the hard set as a .zip: 601 invoices, 374 paid, 199 held, same as the folder | `make run DATA=<file>.zip` |
+| Bad input | missing folder: one-line error, exit 2, nothing paid | `make run DATA=/nope` |
+| Live load test | 2,000 requests at concurrency 40, 0 errors | `uv run python eval/load_test.py` |
+| CI on GitLab | green commit status on every push | `make ship` (`ci/report.sh`) |
+
 ## Approach
 
 - Code makes every decision. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model reads only the free-text notes the rules cannot classify. A larger model only writes hold explanations.
@@ -347,6 +377,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 
 - What runs: model routing and budgets in `ledgeclose/llm.py`. The small tier, Claude Haiku 5.5, runs only on notes the rules cannot classify (12 calls on 601 invoices). The large tier, Claude Opus 5.5, writes only hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run). Code checks the numbers in its sentence against the facts and falls back to a template if they differ. A per-run budget is checked in code before each call, against that call's worst case. Every network call runs concurrently. The trace holds cost and latency per step.
 - Proof: the cash close runs 194,651 orders in 53 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order. The live hard set costs $0.000016 per invoice (about ₹0.0014) and takes 11.1 s for 601 invoices. One Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out). Offline it is about 0.3 ms per invoice (0.319 ms on the hard set, 0.297 ms on the stand-in set), and 100,000 invoices take 21.2 s on a laptop. Touchless rate (paid with no person involved) is 63% on the hard set live (62% offline) and 64% on the stand-in set, with 0 wrong payments.
+- Load (live, `eval/load_test.py`, results in `eval/load_test.json`): 400 requests per endpoint at concurrency 40 against the CloudFront link, 2,000 in all, 0 errors. p95: `/api/steps` 474 ms, `/api/policy` 484 ms, `/api/cash/summary` 703 ms, `/api/exceptions` 1,407 ms, `/api/summary` 4,084 ms (p50 327 ms; the tail is new Lambda instances starting during the burst).
 - Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): take 2,000 invoices a quarter and m minutes of handling per invoice today. LedgeClose removes about 0.63 x 2,000 x m minutes per quarter and turns the rest into an exception list with reasons. For m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 

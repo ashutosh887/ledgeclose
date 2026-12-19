@@ -45,6 +45,7 @@ const load = {
   policy: () => import("@/screens/Policy"),
   flow: () => import("@/screens/Flow"),
   help: () => import("@/screens/Help"),
+  rubric: () => import("@/screens/Rubric"),
 }
 prefetchOnHover(load)
 const Landing = lazy(load.landing)
@@ -62,6 +63,7 @@ const RunScreen = lazy(load.run)
 const PolicyScreen = lazy(load.policy)
 const FlowScreen = lazy(load.flow)
 const HelpScreen = lazy(load.help)
+const RubricScreen = lazy(load.rubric)
 
 const groupOf = (id: ScreenId) => GROUPS.find((g) => g.items.some((i) => i.id === id))!
 const itemOf = (id: ScreenId) => groupOf(id).items.find((i) => i.id === id)!
@@ -256,6 +258,7 @@ function Shell({ route, go }: { route: Route; go: Go }) {
             {screen === "policy" && <PolicyScreen />}
             {screen === "flow" && <FlowScreen go={go} />}
             {screen === "help" && <HelpScreen go={go} />}
+            {screen === "rubric" && <RubricScreen go={go} />}
           </Suspense>
           </div>
           </ErrorBoundary>

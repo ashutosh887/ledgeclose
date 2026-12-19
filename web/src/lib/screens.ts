@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import {
-  ArrowLeftRight, Banknote, CircleHelp, Workflow, MessageSquareText, FileText, FileWarning, GitFork, Home, LayoutGrid, ListChecks, PenLine, Play, ShieldCheck,
+  ArrowLeftRight, Award, Banknote, CircleHelp, Workflow, MessageSquareText, FileText, FileWarning, GitFork, Home, LayoutGrid, ListChecks, PenLine, Play, ShieldCheck,
 } from "lucide-react"
 import type { ScreenId } from "./nav"
 
@@ -27,6 +27,7 @@ export const GROUPS: { label: string; items: Item[] }[] = [
     { id: "policy", label: "Guard policy", icon: FileText },
   ] },
   { label: "Learn", items: [
+    { id: "rubric", label: "Rubric L1 to L5", icon: Award },
     { id: "flow", label: "Data flow", icon: Workflow },
     { id: "help", label: "Help", icon: CircleHelp },
   ] },

@@ -1,0 +1,66 @@
+{
+ "base": "https://d2z5tyti3w84fc.cloudfront.net",
+ "at": "2026-12-19 15:29",
+ "rows": [
+  {
+   "endpoint": "/api/summary",
+   "requests": 400,
+   "concurrency": 40,
+   "ok": 400,
+   "errors": 0,
+   "p50_ms": 326.7,
+   "p95_ms": 4084.1,
+   "p99_ms": 4718.3,
+   "mean_ms": 715.0,
+   "rps": 52.9
+  },
+  {
+   "endpoint": "/api/exceptions",
+   "requests": 400,
+   "concurrency": 40,
+   "ok": 400,
+   "errors": 0,
+   "p50_ms": 809.0,
+   "p95_ms": 1407.0,
+   "p99_ms": 3522.5,
+   "mean_ms": 912.5,
+   "rps": 37.8
+  },
+  {
+   "endpoint": "/api/cash/summary",
+   "requests": 400,
+   "concurrency": 40,
+   "ok": 400,
+   "errors": 0,
+   "p50_ms": 381.0,
+   "p95_ms": 702.8,
+   "p99_ms": 1049.1,
+   "mean_ms": 432.1,
+   "rps": 81.5
+  },
+  {
+   "endpoint": "/api/policy",
+   "requests": 400,
+   "concurrency": 40,
+   "ok": 400,
+   "errors": 0,
+   "p50_ms": 328.9,
+   "p95_ms": 483.7,
+   "p99_ms": 817.5,
+   "mean_ms": 350.1,
+   "rps": 95.5
+  },
+  {
+   "endpoint": "/api/steps",
+   "requests": 400,
+   "concurrency": 40,
+   "ok": 400,
+   "errors": 0,
+   "p50_ms": 287.7,
+   "p95_ms": 474.4,
+   "p99_ms": 733.2,
+   "mean_ms": 317.9,
+   "rps": 105.8
+  }
+ ]
+}
