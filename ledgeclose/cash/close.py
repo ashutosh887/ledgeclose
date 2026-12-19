@@ -24,7 +24,7 @@ import pandas as pd
 from . import HOP_COLUMNS, ORDER_COLUMNS, LegResult
 from .. import mt940
 
-LEGS = ("gateway", "cod", "store")
+LEGS = ("gateway", "cod", "store", "returns")  # returns: prepaid returns vs oms/refund (ledgeclose.cash.returns)
 DEFAULT_SNAPSHOT = date(2027, 1, 31)
 
 
