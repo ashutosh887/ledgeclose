@@ -6,6 +6,8 @@ LedgeClose closes a group's books on day one. Each invoice goes through a three-
 
 Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (CloudFront in front of AWS Lambda in us-east-1, models and managed guards on). Direct origin: [Lambda function URL](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws).
 
+Demo video (2:22, every feature on the live link): [Loom](https://www.loom.com/share/a69bf9795f7a40ff879ce2087ee0f5ba) · [YouTube](https://www.youtube.com/watch?v=KbnR-XDOZko)
+
 ## Rubric at a glance
 
 Our own rating against the AI Engineer rubric. Every cell is backed by a run in this repo; the in-app screen **Learn › Rubric L1 to L5** shows the same with links to the live proof.

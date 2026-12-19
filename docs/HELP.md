@@ -2,6 +2,8 @@
 
 What LedgeClose is, how it works and its numbers, on one page. This file changes in the same commit as the code it describes. The README has the full detail.
 
+Demo video (2:22, every feature on the live link): [Loom](https://www.loom.com/share/a69bf9795f7a40ff879ce2087ee0f5ba) · [YouTube](https://www.youtube.com/watch?v=KbnR-XDOZko)
+
 ## Screens
 
 ![LedgeClose landing page](../web/public/help/landing.webp)
