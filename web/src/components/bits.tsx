@@ -187,7 +187,7 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 /** One horizontal strip of figures, divided by rules, not boxed into cards. */
 export function FigureStrip({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("enter-2 grid gap-px overflow-hidden rounded-md border bg-border", className)}>{children}</section>
+  return <section className={cn("enter-2 grid gap-px overflow-hidden rounded-(--card-radius) border bg-border shadow-(--card-shadow)", className)}>{children}</section>
 }
 
 export function Figure({

@@ -20,7 +20,7 @@ export function Ring({
   return (
     <Comp
       onClick={onClick}
-      className={cn("viz-lift flex min-w-0 items-center gap-4 rounded-md border bg-card p-4 text-left", onClick && "outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring", className)}
+      className={cn("viz-lift flex min-w-0 items-center gap-4 rounded-(--card-radius) border bg-card p-4 text-left", onClick && "outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring", className)}
       aria-label={typeof label === "string" ? `${label}: ${value.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")}, ${pct.toFixed(1)}%` : undefined}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" role="img" aria-hidden>

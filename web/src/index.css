@@ -120,6 +120,11 @@
     --sidebar-accent-foreground: #ffffff;
     --sidebar-border: #1e2b47;
     --sidebar-ring: #6f8ff0;
+    /* Cards: hairline border, soft layered shadow, a little deeper and a cool border glow on hover. */
+    --card-radius: 10px;
+    --card-shadow: 0 1px 0 rgb(15 26 46 / 0.03), 0 1px 2px rgb(15 26 46 / 0.05), 0 6px 16px -10px rgb(15 26 46 / 0.12);
+    --card-shadow-hover: 0 1px 0 rgb(15 26 46 / 0.03), 0 2px 4px rgb(15 26 46 / 0.06), 0 16px 32px -16px rgb(15 26 46 / 0.24);
+    --card-glow: color-mix(in oklab, var(--ring) 32%, var(--border));
 }
 
 .dark {
@@ -164,6 +169,9 @@
     --sidebar-accent-foreground: #ffffff;
     --sidebar-border: #16223a;
     --sidebar-ring: #7f9cf5;
+    --card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 20px -12px rgb(0 0 0 / 0.6);
+    --card-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 36px -16px rgb(0 0 0 / 0.75);
+    --card-glow: color-mix(in oklab, var(--ring) 40%, var(--border));
 }
 
 @layer base {
@@ -216,11 +224,42 @@
 
 /* Charts: cards lift a little on hover; a screen fades in when it opens. Both off under reduced motion. */
 @layer utilities {
-  .viz-lift { transition: transform 180ms cubic-bezier(.2,.7,.2,1), box-shadow 180ms ease; }
-  .viz-lift:hover { transform: translateY(-2px); box-shadow: 0 6px 18px -10px color-mix(in oklab, var(--foreground) 35%, transparent); }
+  .viz-lift { border-radius: var(--card-radius); box-shadow: var(--card-shadow); transition: transform 180ms cubic-bezier(.2,.7,.2,1), box-shadow 180ms ease, border-color 180ms ease; }
+  .viz-lift:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: var(--card-glow); }
   .screen-in { animation: lc-enter 260ms cubic-bezier(.2,.7,.2,1) both; }
 }
 @media (prefers-reduced-motion: reduce) {
   .viz-lift, .viz-lift:hover { transition: none; transform: none; }
   .screen-in { animation: none; }
+}
+
+/* Landing: one card treatment, a quiet navy grid behind the ink bands, reveals on scroll. */
+@layer utilities {
+  .lc-card { border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--card); color: var(--card-foreground); box-shadow: var(--card-shadow); }
+  .lc-hover { transition: transform 200ms cubic-bezier(.2,.7,.2,1), box-shadow 200ms ease, border-color 200ms ease; }
+  .lc-hover:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: var(--card-glow); }
+  .lc-band { background: color-mix(in oklab, var(--card) 45%, var(--background)); border-block: 1px solid var(--border); }
+  .lc-hero { background-image: radial-gradient(60% 70% at 85% 10%, color-mix(in oklab, var(--ask) 22%, transparent), transparent 70%),
+      radial-gradient(50% 60% at 0% 100%, color-mix(in oklab, var(--pay) 10%, transparent), transparent 70%); }
+  .lc-hero-grid { background-image: linear-gradient(var(--ink-rule) 1px, transparent 1px), linear-gradient(90deg, var(--ink-rule) 1px, transparent 1px);
+      background-size: 48px 48px; opacity: .55; mask-image: radial-gradient(80% 70% at 60% 30%, #000 30%, transparent 85%); }
+
+  .lc-reveal { opacity: 0; transform: translateY(14px); transition: opacity 600ms cubic-bezier(.2,.7,.2,1) var(--d, 0ms), transform 600ms cubic-bezier(.2,.7,.2,1) var(--d, 0ms), box-shadow 200ms ease, border-color 200ms ease; }
+  .lc-reveal[data-shown] { opacity: 1; transform: none; }
+  .lc-reveal.lc-hover[data-shown]:hover { transform: translateY(-2px); }
+
+  /* Guard pipeline: gates light up left to right, then the lanes fill to where each payment stops. */
+  .lc-gate-icon { transition: color 300ms ease, border-color 300ms ease, background-color 300ms ease; transition-delay: calc(var(--i) * 160ms + 200ms); }
+  .lc-pipe[data-shown] .lc-gate-icon { color: var(--foreground); border-color: var(--card-glow); background: color-mix(in oklab, var(--ask) 10%, var(--card)); }
+  .lc-lane-fill { width: 0; transition: width 1400ms cubic-bezier(.3,.7,.2,1) 300ms; }
+  [data-shown] .lc-lane-fill { width: var(--w); }
+  .lc-ping { animation: lc-ping 2.4s cubic-bezier(0,0,.2,1) infinite; }
+}
+@keyframes lc-ping { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .lc-reveal { opacity: 1; transform: none; transition: none; }
+  .lc-lane-fill { width: var(--w); transition: none; }
+  .lc-gate-icon { transition: none; }
+  .lc-ping { animation: none; }
+  .lc-hover, .lc-hover:hover { transform: none; }
 }
