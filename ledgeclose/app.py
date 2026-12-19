@@ -441,6 +441,45 @@ def api_trace(invoice_id: str) -> dict:
             "total_cost_usd": round(sum(s["cost_usd"] for s in steps), 6)}
 
 
+# ---------------------------------------------------------------- explain (large model, on demand)
+_EXPLAINED: dict[tuple[str, str], dict] = {}
+_EXPLAIN_LOCK = threading.Lock()
+
+
+@app.post("/api/explain/{invoice_id}")
+def api_explain(invoice_id: str) -> dict:
+    """One-sentence hold explanation from the large model (Claude Opus 5.5), grounded in the
+    trace facts; numbers not in the facts are rejected and the template is used. Cached per run."""
+    from . import llm
+    m = meta()
+    key = (m["run_id"], invoice_id)
+    with _EXPLAIN_LOCK:
+        if key in _EXPLAINED:
+            return {**_EXPLAINED[key], "cached": True}
+    ex = _read_csv(run_dir() / "exceptions.csv")
+    rows = ex[ex.invoice_id == invoice_id].to_dict("records") if len(ex) else []
+    if not rows:
+        raise HTTPException(404, f"{invoice_id} is not held or waiting for sign-off in run {m['run_id']}")
+    r = rows[0]
+    steps = trace_index(m).get(invoice_id) or []
+    failed = [{"check": s["step"], **{k: v for k, v in s["output"].items() if k in ("code", "detail", "facts")}}
+              for s in steps if s["output"].get("ok") is False]
+    facts = {"invoice_id": invoice_id, "vendor": r.get("vendor_id"), "company": r.get("company_id"),
+             "amount": r.get("amount"), "decision": r.get("decision"),
+             "reasons": str(r.get("codes", "")).split(";"), "failed_checks": failed}
+    budget = llm.Budget(float(os.environ.get("LEDGECLOSE_EXPLAIN_BUDGET_USD", "0.05")))
+    sentence, res = llm.explain_hold(facts, budget)
+    out = {"invoice_id": invoice_id, "run_id": m["run_id"], "text": sentence,
+           "source": "model" if res is not None and res.ok else "template",
+           "model": res.model_id if res else None, "error": res.error if res and not res.ok else None,
+           "cost_usd": round(res.cost_usd, 6) if res else 0.0,
+           "latency_ms": round(res.latency_ms, 1) if res else 0.0,
+           "input_tokens": res.input_tokens if res else 0, "output_tokens": res.output_tokens if res else 0}
+    with _EXPLAIN_LOCK:
+        _EXPLAINED[key] = out
+    return {**out, "cached": False}
+
+
 # ---------------------------------------------------------------- policy
 @app.get("/api/policy")
 def api_policy() -> dict:

@@ -167,6 +167,10 @@ export type ForceResult = {
   paid: boolean
 }
 
+export type Explain = {
+  invoice_id: string; run_id: string; text: string; source: "model" | "template"; model: string | null
+  error: string | null; cost_usd: number; latency_ms: number; input_tokens: number; output_tokens: number; cached: boolean
+}
 export type Policy = { policy_hash: string; path: string; text: string }
 export type Dataset = { data_dir: string; invoices: number; labelled: boolean }
 
@@ -196,6 +200,7 @@ export const api = {
   intercompany: () => request<Intercompany>("/api/intercompany"),
   trace: (id: string) => request<Trace>(`/api/trace/${encodeURIComponent(id)}`),
   policy: () => request<Policy>("/api/policy"),
+  explain: (id: string) => request<Explain>(`/api/explain/${encodeURIComponent(id)}`, { method: "POST" }),
   signoffs: () => request<SignoffRecord[]>("/api/signoffs"),
   datasets: () => request<Dataset[]>("/api/datasets"),
   signoff: (invoice_ids: string[], signer: string) =>

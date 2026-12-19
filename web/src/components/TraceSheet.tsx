@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { api, type Trace, type TraceStep } from "@/lib/api"
+import { api, type Explain, type Trace, type TraceStep } from "@/lib/api"
 import { stepLabel, splitCodes } from "@/lib/codes"
 import { fmtINR, fmtMs, fmtUSD } from "@/lib/format"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -105,6 +105,15 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
 
   const ex = trace?.exception
   const explanation = trace?.steps.find((s) => s.step === "explain_hold")?.output.text as string | undefined
+  const [ai, setAi] = useState<Explain | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiErr, setAiErr] = useState<string | null>(null)
+  useEffect(() => { setAi(null); setAiErr(null) }, [trace?.invoice_id])
+  const askModel = async () => {
+    if (!trace) return
+    setAiBusy(true); setAiErr(null)
+    try { setAi(await api.explain(trace.invoice_id)) } catch (e) { setAiErr((e as Error).message) } finally { setAiBusy(false) }
+  }
   return (
     <Sheet open={!!invoiceId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-[560px] gap-0 p-0 data-[side=right]:sm:max-w-[560px]">
@@ -136,6 +145,33 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
                     <div className="mb-1 text-[12px] font-medium">Why, in plain words</div>
                     <p className="text-[13px] leading-5">{explanation || ex?.explanation}</p>
                     {ex && <div className="mt-2 flex flex-wrap gap-1">{splitCodes(ex.codes).map((c) => <ReasonBadge key={c} code={c} />)}</div>}
+                  </div>
+                )}
+                {ex && (
+                  <div className="rounded-md border p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-[12px] font-medium">Explanation from Claude Opus 5.5</div>
+                      <button
+                        onClick={askModel}
+                        disabled={aiBusy || !!ai}
+                        className="rounded-md border px-2.5 py-1 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                      >
+                        {aiBusy ? "Asking..." : ai ? "Done" : "Ask the model"}
+                      </button>
+                    </div>
+                    {aiErr && <p className="mt-2 text-[12px] text-destructive">{aiErr}</p>}
+                    {ai && (
+                      <>
+                        <p className="mt-2 text-[13px] leading-5">{ai.text}</p>
+                        <div className="num mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                          <span>{ai.source === "model" ? ai.model : `template (${ai.error ?? "model unavailable"})`}</span>
+                          <span>{fmtMs(ai.latency_ms)}</span>
+                          <span>{fmtUSD(ai.cost_usd, 5)}</span>
+                          <span>{ai.input_tokens} in / {ai.output_tokens} out tokens</span>
+                          <span>numbers checked against the facts</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
                 <div className="num flex gap-6 text-xs text-muted-foreground">

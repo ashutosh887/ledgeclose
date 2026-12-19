@@ -238,3 +238,17 @@ def test_datasets_lists_only_folders_under_data(client):
 def test_run_rejects_paths_outside_data(client, bad):
     r = client.post("/api/run", json={"data_dir": bad})
     assert r.status_code in (400, 422), (bad, r.status_code)
+
+
+def test_explain_offline_uses_template(client):
+    ex = client.get("/api/exceptions").json()
+    held = (ex.get("holds") or ex.get("held") or [])
+    if not held:
+        return
+    iid = held[0]["invoice_id"]
+    r = client.post(f"/api/explain/{iid}")
+    assert r.status_code == 200
+    j = r.json()
+    assert j["text"] and j["source"] in {"model", "template"}
+    assert client.post(f"/api/explain/{iid}").json()["cached"] is True
+    assert client.post("/api/explain/NOPE").status_code == 404
