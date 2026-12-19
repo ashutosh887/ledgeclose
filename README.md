@@ -126,6 +126,8 @@ The hard set's first score was 5 wrong payments: 4 invoices whose notes were poi
 
 Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DATA=data/hard OUT=out/hard`, `make baseline`.
 
+Unseen data check: a hard set generated with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), run with the one command (`make run DATA=<dir>`, 2.3 s) and scored code-only: **0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off**.
+
 ## Order-to-cash close on the Track 06 pack
 
 `uv run python -m ledgeclose.cash.close --pack <pack dir> --out out/cash` traces every order from sale to bank credit across three legs, run in parallel processes:
