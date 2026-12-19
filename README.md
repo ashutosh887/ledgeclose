@@ -2,6 +2,8 @@
 
 LedgeClose closes a group's books on day one. For each invoice it runs a three-way match (invoice, purchase order, goods receipt), pays only the right vendor the right amount to the right bank account, holds anything wrong with a one-line reason, nets intercompany balances to zero with eliminating journal entries, and writes one exception list for the controller to sign.
 
+Live: https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws (AWS Lambda, us-east-1, models and managed guards on; it closes the 2,000-invoice stand-in set when it starts, so the first request takes about 20 s).
+
 ## Approach
 
 - Code decides, models assist. Matching, tax checks, bank checks, duplicates and netting are deterministic code. A small model only reads free-text notes the rules cannot classify; a larger model only words hold explanations.
