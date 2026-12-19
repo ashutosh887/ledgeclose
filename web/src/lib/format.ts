@@ -32,3 +32,20 @@ export const fmtMs = (v: number | null | undefined) =>
   v === null || v === undefined ? "—" : v < 1 ? `${v.toFixed(3)} ms` : v < 1000 ? `${v.toFixed(1)} ms` : `${(v / 1000).toFixed(2)} s`
 
 export const shortHash = (h: string) => (h ? `${h.slice(0, 12)}…${h.slice(-4)}` : "")
+
+export const fmtPct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? "—" : `${v.toFixed(digits)}%`)
+
+const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" })
+const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
+const asDate = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00Z` : s)
+/** "12 Jul" */
+export const fmtDay = (s: string | null | undefined) => (s ? dayFmt.format(asDate(s)) : "—")
+/** "12 Jul 2026" */
+export const fmtDate = (s: string | null | undefined) => (s ? dateFmt.format(asDate(s)) : "—")
+
+/** Signed rupee difference: "+₹1,200" / "−₹1,200" / "₹0". */
+export const fmtDiff = (v: number | null | undefined) => {
+  if (v === null || v === undefined) return "—"
+  if (Math.abs(v) < 0.005) return "₹0"
+  return `${v > 0 ? "+" : "−"}${inr2.format(Math.abs(v))}`
+}

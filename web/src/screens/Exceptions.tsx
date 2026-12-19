@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { Empty, Panel, ReasonBadge, SeverityBadge } from "@/components/bits"
+import { Empty, PageHeader, Panel, ReasonBadge, rowClass, rowKeys, SeverityBadge } from "@/components/bits"
 import { TraceSheet } from "@/components/TraceSheet"
 
 const ALL = "__all"
@@ -70,6 +70,7 @@ export default function ExceptionsScreen() {
 
   return (
     <div className="grid gap-4">
+      <PageHeader title="Exceptions" meta={<span className="num">{fmtInt(ex.holds.length)} invoices held from payment, each with its reasons and a full trace. Arrow keys move, Enter opens the trace.</span>} />
       <div className="flex flex-wrap items-center gap-2">
         {SEVERITY_ORDER.map((s) => (
           <button
@@ -82,7 +83,7 @@ export default function ExceptionsScreen() {
             <span className="num ml-2 text-[15px] font-semibold">{fmtInt(sevCounts[s])}</span>
           </button>
         ))}
-        <p className="ml-2 max-w-md text-xs text-muted-foreground">
+        <p className="max-w-md text-xs text-muted-foreground sm:ml-2">
           Blocker: paying would send money to the wrong party or twice. Review: right party, wrong amount or tax. Paperwork: a document is missing.
         </p>
       </div>
@@ -96,18 +97,18 @@ export default function ExceptionsScreen() {
         }
         aside={
           <>
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Invoice or vendor id" className="h-7 w-48 pl-7 text-xs" aria-label="Search by invoice id" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Invoice or vendor id" className="h-7 w-full pl-7 text-xs sm:w-48" aria-label="Search by invoice id" />
             </div>
             <Select items={codeItems} value={code} onValueChange={(v) => setCode((v as string) ?? ALL)}>
-              <SelectTrigger size="sm" className="h-7 w-52 text-xs" aria-label="Reason"><SelectValue /></SelectTrigger>
+              <SelectTrigger size="sm" className="h-7 w-full text-xs sm:w-52" aria-label="Reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {codeItems.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select items={coItems} value={company} onValueChange={(v) => setCompany((v as string) ?? ALL)}>
-              <SelectTrigger size="sm" className="h-7 w-36 text-xs" aria-label="Company"><SelectValue /></SelectTrigger>
+              <SelectTrigger size="sm" className="h-7 w-full text-xs sm:w-36" aria-label="Company"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {coItems.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}
               </SelectContent>
@@ -120,7 +121,7 @@ export default function ExceptionsScreen() {
           </>
         }
       >
-        <div className="max-h-[calc(100vh-260px)] overflow-auto">
+        <div className="max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto">
           <Table className="text-[13px]">
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
               <TableRow className="hover:bg-transparent">
@@ -129,7 +130,7 @@ export default function ExceptionsScreen() {
                 <TableHead>Vendor</TableHead>
                 <SortHead k="amount" right>Amount</SortHead>
                 <SortHead k="severity">Reasons</SortHead>
-                <TableHead className="w-[38%]">Explanation</TableHead>
+                <TableHead className="w-[38%] min-w-[280px]">Explanation</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -137,9 +138,9 @@ export default function ExceptionsScreen() {
                 <TableRow
                   key={h.invoice_id}
                   onClick={() => setOpen(h.invoice_id)}
-                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen(h.invoice_id))}
+                  onKeyDown={rowKeys(() => setOpen(h.invoice_id))}
                   tabIndex={0}
-                  className="cursor-pointer align-top focus-visible:bg-muted focus-visible:outline-none"
+                  className={`${rowClass} align-top`}
                 >
                   <TableCell className="id font-medium">{h.invoice_id}</TableCell>
                   <TableCell className="id">{h.company_id || "—"}</TableCell>

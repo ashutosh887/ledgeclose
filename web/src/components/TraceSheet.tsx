@@ -116,9 +116,9 @@ export function TraceSheet({ invoiceId, onClose }: { invoiceId: string | null; o
   }
   return (
     <Sheet open={!!invoiceId} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="right" className="w-[560px] gap-0 p-0 data-[side=right]:sm:max-w-[560px]">
+      <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
         <SheetHeader className="border-b px-5 py-4">
-          <SheetTitle className="flex items-center gap-3">
+          <SheetTitle className="flex flex-wrap items-center gap-3 pr-8">
             <span className="id text-[15px]">{invoiceId}</span>
             <DecisionBadge decision={trace?.decision?.decision} />
           </SheetTitle>

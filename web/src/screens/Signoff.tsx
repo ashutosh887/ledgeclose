@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DecisionBadge, Empty, Panel, Verdict } from "@/components/bits"
+import { DecisionBadge, Empty, PageHeader, Panel, Verdict } from "@/components/bits"
 import { TraceSheet } from "@/components/TraceSheet"
 
 export default function Signoff() {
@@ -51,14 +51,16 @@ export default function Signoff() {
   if (!ex) return <Skeleton className="h-[600px]" />
 
   return (
-    <div className="grid grid-cols-12 gap-4">
+    <>
+    <PageHeader title="Sign-off queue" meta="Invoices that passed every check but sit above the auto-pay limit. A controller signs; the pay guard still decides each payment." />
+    <div className="grid gap-4 xl:grid-cols-12">
       <Panel
-        className="col-span-8"
+        className="xl:col-span-8"
         bodyClassName="p-0"
         title={<span className="num">{fmtInt(queue.length)} invoices above the auto-pay limit, {fmtINRShort(queueTotal)}</span>}
         aside={<span>Each passed every check; only the amount needs a controller</span>}
       >
-        <div className="max-h-[calc(100vh-330px)] overflow-auto">
+        <div className="max-h-[calc(100vh-330px)] min-h-[240px] overflow-auto">
           <Table className="text-[13px]">
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
               <TableRow className="hover:bg-transparent">
@@ -101,7 +103,7 @@ export default function Signoff() {
                     <TableCell className="id">{q.company_id}</TableCell>
                     <TableCell className="id">{q.vendor_id}</TableCell>
                     <TableCell className="num text-right">{fmtINR(q.amount, true)}</TableCell>
-                    <TableCell className="text-muted-foreground">{q.explanation}</TableCell>
+                    <TableCell className="min-w-[240px] whitespace-normal text-muted-foreground">{q.explanation}</TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setOpen(q.invoice_id)}>Trace</Button>
                     </TableCell>
@@ -114,7 +116,7 @@ export default function Signoff() {
         </div>
       </Panel>
 
-      <div className="col-span-4 grid content-start gap-4">
+      <div className="grid min-w-0 content-start gap-4 xl:col-span-4">
         <Panel title="Sign and release">
           <div className="space-y-3">
             <div className="num flex justify-between text-[13px]">
@@ -169,7 +171,7 @@ export default function Signoff() {
         )}
       </div>
 
-      <Panel className="col-span-12" bodyClassName="p-0" title="Sign-off log" aside={<span>Append-only, one line per signature</span>}>
+      <Panel className="xl:col-span-12" bodyClassName="p-0" title="Sign-off log" aside={<span>Append-only, one line per signature</span>}>
         {log.length ? (
           <Table className="text-[13px]">
             <TableHeader>
@@ -203,5 +205,6 @@ export default function Signoff() {
       </Panel>
       <TraceSheet invoiceId={open} onClose={() => setOpen(null)} />
     </div>
+    </>
   )
 }

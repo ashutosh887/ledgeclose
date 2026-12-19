@@ -38,9 +38,9 @@ export function IndiaTileMap({ states, companies }: { states: StateRow[]; compan
   const H = ROWS * (T + G) - G
 
   return (
-    <div className="flex justify-between gap-4">
-      <div className="relative shrink-0">
-        <svg viewBox={`0 0 ${W} ${H}`} width={W * 0.8} height={H * 0.8} role="img" aria-label="India state tile map of exceptions">
+    <div className="flex flex-col gap-4 sm:flex-row sm:justify-between">
+      <div className="relative mx-auto w-full max-w-[343px] min-w-0 sm:mx-0 sm:w-[343px] sm:shrink-0">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" style={{ maxWidth: W * 0.8 }} role="img" aria-label="India state tile map of exceptions">
           {INDIA_TILES.map((t) => {
             const x = t.col * (T + G)
             const y = t.row * (T + G)
@@ -75,7 +75,7 @@ export function IndiaTileMap({ states, companies }: { states: StateRow[]; compan
         </svg>
       </div>
 
-      <div className="flex w-[210px] shrink-0 flex-col gap-3 text-xs">
+      <div className="flex w-full shrink-0 flex-col gap-3 text-xs sm:w-[210px]">
         <div className="inline-flex w-fit rounded-[5px] border p-0.5" role="group" aria-label="Map colour">
           {(["held_amount", "exceptions"] as Metric[]).map((m) => (
             <button
@@ -106,7 +106,7 @@ export function IndiaTileMap({ states, companies }: { states: StateRow[]; compan
               {h ? (
                 <>
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 num">
-                    <dt className="text-muted-foreground">Held</dt><dd className="text-right">{fmtInt(h.held)} · {fmtINRShort(h.held_amount)}</dd>
+                    <dt className="text-muted-foreground">Held</dt><dd className="text-right">{fmtInt(h.held)}, {fmtINRShort(h.held_amount)}</dd>
                     <dt className="text-muted-foreground">Sign-off</dt><dd className="text-right">{fmtInt(h.ask)}</dd>
                     <dt className="text-muted-foreground">Paid</dt><dd className="text-right">{fmtINRShort(h.paid_amount)}</dd>
                   </dl>

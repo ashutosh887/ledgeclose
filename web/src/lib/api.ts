@@ -174,11 +174,78 @@ export type Explain = {
 export type Policy = { policy_hash: string; path: string; text: string }
 export type Dataset = { data_dir: string; invoices: number; labelled: boolean }
 
+/* ---------- Cash close (order-to-cash) ---------- */
+
+export type CashStatus = "closed" | "pending" | "wrong"
+export type SourceKind = "pg" | "cod" | "store" | "bank" | "insurance"
+export type HopStage = "sale" | "order" | "payment" | "settlement" | "remittance" | "cash_pickup" | "bank"
+export type HopStatus = "ok" | "missing" | "mismatch" | "pending" | "duplicate"
+
+export type CashSummary = {
+  period: { from: string; to: string; snapshot: string }
+  orders: number
+  closed: number
+  pending: number
+  wrong: number
+  amount: { closed: number; pending: number; wrong: number }
+  by_channel: { channel: string; closed: number; pending: number; wrong: number; amount: number }[]
+  by_day: { date: string; closed: number; pending: number; wrong: number; state: "closed" | "open" }[]
+  by_source: {
+    source: string; kind: SourceKind; expected: number; received: number; matched_pct: number
+    missing_files: number; late_files: number; duplicates: number
+  }[]
+  by_reason: { reason: string; count: number; amount: number }[]
+  cost_usd: number
+  model_calls: number
+}
+
+export type CashExceptionRow = {
+  order_id: string; day: string; channel: string; status: CashStatus; reason: string; source: string
+  expected: number | null; actual: number | null; diff: number | null; explanation: string
+}
+export type CashExceptions = { total: number; rows: CashExceptionRow[] }
+
+export type CashHop = {
+  stage: HopStage; source: string; ref: string | null; date: string | null; amount: number | null
+  status: HopStatus; file: string | null; detail: string | null
+}
+export type CashOrder = {
+  order_id: string; channel: string; status: CashStatus; reasons: string[]; explanation: string; hops: CashHop[]
+}
+
+export type ReconTab = "matched" | "pending" | "wrong"
+export type CashRecon = {
+  source: string
+  bank: string
+  totals: Record<ReconTab, number>
+  rows: {
+    key: string; expected_date: string | null; expected: number | null; actual_date: string | null
+    actual: number | null; diff: number | null; status: string; ref: string | null
+  }[]
+}
+export type CashExplain = { text: string; model: string | null; cost_usd: number; latency_ms: number; source: "model" | "template" }
+
+/** The endpoint exists but the cash close has not produced output yet, or the server predates it. */
+export class NotRunError extends Error {
+  constructor(path: string) {
+    super(`${path} returned 404`)
+    this.name = "NotRunError"
+  }
+}
+
+const qs = (o: Record<string, string | number | undefined | null>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v))
+  const t = p.toString()
+  return t ? `?${t}` : ""
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, {
     ...init,
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
   })
+  if (r.status === 404 && path.startsWith("/api/cash")) throw new NotRunError(path)
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`
     try {
@@ -209,4 +276,13 @@ export const api = {
     request<ForceResult>("/api/force", { method: "POST", body: JSON.stringify({ invoice_id, instruction }) }),
   run: (data_dir: string) =>
     request<{ run: Record<string, unknown>; summary: Summary }>("/api/run", { method: "POST", body: JSON.stringify({ data_dir }) }),
+
+  cash: {
+    summary: () => request<CashSummary>("/api/cash/summary"),
+    exceptions: (f: { status?: "wrong" | "pending"; reason?: string; source?: string; day?: string; limit?: number; offset?: number }) =>
+      request<CashExceptions>(`/api/cash/exceptions${qs(f)}`),
+    order: (id: string) => request<CashOrder>(`/api/cash/order/${encodeURIComponent(id)}`),
+    recon: (f: { source: string; tab: ReconTab; limit?: number; offset?: number }) => request<CashRecon>(`/api/cash/recon${qs(f)}`),
+    explain: (id: string) => request<CashExplain>(`/api/cash/explain/${encodeURIComponent(id)}`, { method: "POST" }),
+  },
 }

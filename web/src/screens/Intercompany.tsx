@@ -2,7 +2,7 @@ import { useRun } from "@/lib/store"
 import { fmtInt, fmtINR, fmtINRShort } from "@/lib/format"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Dot, Empty, Panel } from "@/components/bits"
+import { Dot, Empty, PageHeader, Panel } from "@/components/bits"
 import { EDGE_LABEL, EDGE_VAR, IcGraph } from "@/components/IcGraph"
 import type { IcEdge } from "@/lib/api"
 
@@ -13,9 +13,11 @@ export default function IntercompanyScreen() {
   const diff = (ic.totals.debit_paise - ic.totals.credit_paise) / 100
 
   return (
-    <div className="grid grid-cols-12 gap-4">
+    <>
+    <PageHeader title="Intercompany" meta={<span className="num">{fmtInt(ic.nodes.length)} group companies, {fmtInt(ic.edges.length)} refs. Refs whose two sides agree are eliminated; the rest are held with a reason.</span>} />
+    <div className="grid gap-4 xl:grid-cols-12">
       <Panel
-        className="col-span-7"
+        className="xl:col-span-7"
         title="Who owes whom inside the group"
         aside={statuses.map((s) => (
           <span key={s} className="flex items-center gap-1"><Dot color={EDGE_VAR[s]} />{EDGE_LABEL[s]} <span className="num">({fmtInt(ic.counts[s] ?? 0)})</span></span>
@@ -25,7 +27,7 @@ export default function IntercompanyScreen() {
         <p className="mt-2 text-[11.5px] text-muted-foreground">Line width follows the amount. Point at a company to isolate its refs; companies with an open ref are filled.</p>
       </Panel>
 
-      <div className="col-span-5 grid content-start gap-4">
+      <div className="grid min-w-0 content-start gap-4 xl:col-span-5">
         <Panel title="Elimination journal proof" aside={<span style={{ color: ic.balanced ? "var(--pay)" : "var(--deny)" }}>{ic.balanced ? "Balanced" : "Not balanced"}</span>}>
           <table className="num w-full text-[13px]">
             <tbody>
@@ -48,7 +50,7 @@ export default function IntercompanyScreen() {
             <ul className="divide-y">
               {ic.exceptions.map((x) => (
                 <li key={x.ref} className="space-y-1 px-4 py-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
                       <span className="id font-medium">{x.ref}</span>
                       <span className="text-xs" style={{ color: EDGE_VAR[x.status as IcEdge["status"]] ?? "var(--hold)" }}>{EDGE_LABEL[x.status as IcEdge["status"]] ?? x.status}</span>
@@ -65,7 +67,7 @@ export default function IntercompanyScreen() {
         </Panel>
       </div>
 
-      <Panel className="col-span-12" bodyClassName="p-0" title="Open refs, both sides" aside={<span>Receivable as the creditor booked it, payable as the debtor booked it</span>}>
+      <Panel className="xl:col-span-12" bodyClassName="p-0" title="Open refs, both sides" aside={<span>Receivable as the creditor booked it, payable as the debtor booked it</span>}>
         <Table className="text-[13px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -94,5 +96,6 @@ export default function IntercompanyScreen() {
         </Table>
       </Panel>
     </div>
+    </>
   )
 }

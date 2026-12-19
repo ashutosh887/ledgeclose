@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Panel } from "@/components/bits"
+import { PageHeader, Panel } from "@/components/bits"
 
 function SummaryTable({ before, after }: { before: Summary | null; after: Summary }) {
   const rows: [string, (s: Summary) => string][] = [
@@ -85,8 +85,10 @@ export default function RunScreen() {
   }
 
   return (
-    <div className="grid grid-cols-12 gap-4">
-      <div className="col-span-5 grid content-start gap-4">
+    <>
+    <PageHeader title="Run on new data" meta="Close any folder under data/ with the same skills, guard and trace, and compare it with the run on screen." />
+    <div className="grid gap-4 xl:grid-cols-12">
+      <div className="grid min-w-0 content-start gap-4 xl:col-span-5">
         <Panel title="Close a folder">
           <div className="space-y-3">
             <p className="text-[12.5px] leading-5 text-muted-foreground">
@@ -130,7 +132,7 @@ export default function RunScreen() {
       </div>
 
       <Panel
-        className="col-span-7"
+        className="xl:col-span-7"
         bodyClassName="p-0"
         title={result ? "Result" : "Current run"}
         aside={result && <span className="num">Round trip {fmtMs(result.ms)}</span>}
@@ -138,5 +140,6 @@ export default function RunScreen() {
         {result ? <SummaryTable before={result.before} after={result.after} /> : summary ? <SummaryTable before={null} after={summary} /> : null}
       </Panel>
     </div>
+    </>
   )
 }

@@ -105,7 +105,10 @@ def test_page_served(client):
         bodies = {s: client.get(s) for s in srcs}
         assert all(b.status_code == 200 for b in bodies.values())
         js = "".join(b.text for s, b in bodies.items() if s.endswith(".js"))
-        assert "Sign and release" in js and "/api/signoff" in js
+        # screens are code-split: follow the lazy chunks the entry bundle names, all served locally
+        chunks = set(re.findall(r'assets/[\w.-]+\.js', js))
+        js += "".join(client.get("/" + c).text for c in chunks)
+        assert "Sign and release" in js and "/api/signoff" in js and "/api/cash/summary" in js
         css = "".join(b.text for s, b in bodies.items() if s.endswith(".css"))
         assert "url(http" not in css and "@import url(" not in css  # fonts bundled, nothing fetched at run time
     else:
