@@ -32,7 +32,7 @@ Re-running builds a new image tag and updates the service in place.
 | ECR repository | `${RESOURCE_PREFIX}-ecr` |
 | App Runner service (1 vCPU, 2 GB, auto-deploy off) | `${RESOURCE_PREFIX}-app` |
 | ECR access role (pulls from that one repo only) | `${RESOURCE_PREFIX}-ecr-access-role` |
-| Instance role (Bedrock invoke only) | `${RESOURCE_PREFIX}-instance-role` |
+| Instance role (Bedrock invoke, plus the two managed guards) | `${RESOURCE_PREFIX}-instance-role` |
 
 All four carry the tag `${PROJECT_TAG_KEY}=${PROJECT_TAG_VALUE}`. The account id is read with
 `aws sts get-caller-identity` at run time; the IAM templates in `deploy/iam/` hold placeholders only.
@@ -46,6 +46,18 @@ All four carry the tag `${PROJECT_TAG_KEY}=${PROJECT_TAG_VALUE}`. The account id
 - foundation models in other `us-*` regions only when the call goes through a us-east-1 inference
   profile in this account. The `us.anthropic.*` profiles the app uses route requests to other US
   regions, and Bedrock checks the model ARN in the region that serves the request.
+
+`deploy/iam/managed-guards-policy.json` (attached when `out/aws_resources.json` exists, made by
+`infra/setup_aws.py`) adds two actions, each on one resource:
+
+- `verifiedpermissions:IsAuthorized` on the LedgeClose policy store (the AVP co-sign of every payment);
+- `bedrock:ApplyGuardrail` on the LedgeClose guardrail (the invoice-text screen).
+
+`deploy.sh` reads the store id, namespace, policy-id map and guardrail id/version from that file
+and passes them to the service as `LEDGECLOSE_AVP_STORE`, `LEDGECLOSE_AVP_NAMESPACE`,
+`LEDGECLOSE_GUARDRAIL_ID`, `LEDGECLOSE_GUARDRAIL_VERSION` and `LEDGECLOSE_AWS_RESOURCES` (the JSON,
+so AVP's determining policies map back to the `@id` names). Point `AWS_RESOURCES_FILE` elsewhere
+to override. Without the file the service runs the in-process Cedar guard only.
 
 Nothing else: no S3, no DynamoDB, no logs API (App Runner ships stdout to CloudWatch itself).
 
@@ -67,7 +79,8 @@ Run state (sign-offs, traces) lives on the instance's disk and is lost on every 
 RESOURCE_PREFIX=<prefix> bash deploy/teardown.sh        # asks first; --yes to skip
 ```
 
-Deletes the service, both roles with their inline policies, and the ECR repo with its images.
+Deletes the App Runner service, the Lambda function and its URL, the three roles with their inline
+policies, and the ECR repo with its images.
 
 ## Local test
 
@@ -79,17 +92,20 @@ curl -s localhost:8080/api/summary
 
 ## Fallback: Lambda function URL
 
-If App Runner is unavailable, run the same image on Lambda:
+If the account cannot create App Runner services (for example an organization policy denies
+`apprunner:CreateService`), run the same image on Lambda:
 
-1. Add the AWS Lambda Web Adapter to the Dockerfile
-   (`COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:<version> /lambda-adapter /opt/extensions/lambda-adapter`)
-   and set `ENV PORT=8080 AWS_LWA_READINESS_CHECK_PATH=/`.
-2. Set `LEDGECLOSE_OUT=/tmp/out` and `LEDGECLOSE_TRACES=/tmp/traces` (only `/tmp` is writable on Lambda).
-3. Push with the same build step, then create function `${RESOURCE_PREFIX}-fn` from the image
-   (2048 MB, timeout 120 s, x86_64) with the instance role's Bedrock policy on a role trusted by
-   `lambda.amazonaws.com` plus `AWSLambdaBasicExecutionRole`, and add a function URL.
+```bash
+bash deploy/deploy_lambda.sh             # same env vars as deploy.sh; prints the function URL
+```
 
-Cold starts rerun the close, so the first request after idle is slow, and state is per instance.
+It creates `${RESOURCE_PREFIX}-fn` (2048 MB, 300 s timeout, 2 GB `/tmp`, x86_64) from the same ECR
+image, the role `${RESOURCE_PREFIX}-lambda-role` (the Bedrock and managed-guard policies above, plus
+writes to its own log group only) and a public function URL (auth NONE). The image already carries
+the AWS Lambda Web Adapter, which is inert outside Lambda. Run output goes to `/tmp`.
+
+A cold start runs the close before the first response (about 20 s on the 2,000-invoice set with
+the managed guards on); state (sign-offs, traces) is per instance and lost when it is recycled.
 
 ## No Docker on the build machine
 

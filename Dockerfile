@@ -3,6 +3,8 @@
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+# Lambda Web Adapter: lets the same image serve a Lambda function URL; inert under App Runner/docker run
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -38,7 +40,10 @@ ENV LEDGECLOSE_DATA=/app/data/standin \
     LEDGECLOSE_TRACES=/app/traces \
     LEDGECLOSE_BUDGET_USD=1 \
     AWS_REGION=us-east-1 \
-    AWS_DEFAULT_REGION=us-east-1
+    AWS_DEFAULT_REGION=us-east-1 \
+    PORT=8080 \
+    AWS_LWA_READINESS_CHECK_PATH=/ \
+    AWS_LWA_ASYNC_INIT=true
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \

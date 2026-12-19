@@ -43,6 +43,16 @@ def offline() -> bool:
 
 
 def load_resources(path: Path | None = None) -> dict:
+    """Resource ids from LEDGECLOSE_AWS_RESOURCES (the JSON itself, for containers), else the file."""
+    if path is None:
+        raw = os.environ.get("LEDGECLOSE_AWS_RESOURCES", "").strip()
+        if raw:
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
     try:
         return json.loads((path or RESOURCES_PATH).read_text())
     except Exception:

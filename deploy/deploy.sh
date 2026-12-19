@@ -4,7 +4,8 @@
 #
 # Required env: RESOURCE_PREFIX, PROJECT_TAG_KEY, PROJECT_TAG_VALUE
 # Optional env: IMAGE_TAG (default: UTC timestamp), SKIP_BUILD=1 (deploy an already-pushed IMAGE_TAG), APP_OFFLINE (1 = no model calls in the service),
-#               APP_BUDGET_USD (default 1)
+#               APP_BUDGET_USD (default 1), AWS_RESOURCES_FILE (default out/aws_resources.json: the Verified
+#               Permissions store and Bedrock Guardrail made by infra/setup_aws.py; without it the managed guards are off)
 # AWS credentials: whatever the shell provides (AWS_PROFILE, an MFA session, ...).
 set -euo pipefail
 
@@ -34,6 +35,31 @@ INSTANCE_ROLE="${RESOURCE_PREFIX}-instance-role"
 IMAGE_TAG="${IMAGE_TAG:-$(date -u +%Y%m%d%H%M%S)}"
 APP_BUDGET_USD="${APP_BUDGET_USD:-1}"
 APP_OFFLINE="${APP_OFFLINE:-0}"
+AWS_RESOURCES_FILE="${AWS_RESOURCES_FILE:-$ROOT/out/aws_resources.json}"
+
+# managed guards (Verified Permissions store, Bedrock Guardrail): ids only, no account id in the file
+AVP_STORE_ID="" AVP_NAMESPACE="" GUARDRAIL_ID="" GUARDRAIL_VERSION="" AWS_RESOURCES_JSON=""
+if [ -f "$AWS_RESOURCES_FILE" ]; then
+  GUARDS_ENV="$(mktemp)"
+  # written to a file, not eval "$(...)": macOS bash 3.2 misparses heredocs inside command substitution
+  python3 - "$AWS_RESOURCES_FILE" > "$GUARDS_ENV" <<'PY'
+import json, re, shlex, sys
+d = json.load(open(sys.argv[1]))
+avp, gr = d.get("avp") or {}, d.get("guardrail") or {}
+vals = {"AVP_STORE_ID": avp.get("policy_store_id") or "", "AVP_NAMESPACE": avp.get("namespace") or "",
+        "GUARDRAIL_ID": gr.get("id") or "", "GUARDRAIL_VERSION": str(gr.get("version") or "")}
+for k, v in vals.items():
+    if v and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v):
+        sys.exit(f"bad {k} in {sys.argv[1]}")
+    print(f"{k}={shlex.quote(v)}")
+slim = {"avp": {k: avp.get(k) for k in ("policy_store_id", "namespace", "policy_ids") if k in avp},
+        "guardrail": {k: gr.get(k) for k in ("id", "version") if k in gr}}
+print("AWS_RESOURCES_JSON=" + shlex.quote(json.dumps(slim, separators=(",", ":"))))
+PY
+  # shellcheck disable=SC1090
+  . "$GUARDS_ENV"
+  rm -f "$GUARDS_ENV"
+fi
 
 # ------------------------------------------------------------------ 2. account
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" \
@@ -42,8 +68,9 @@ REGISTRY="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
 IMAGE_URI="${REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
 log "service=${SERVICE_NAME} repo=${ECR_REPO} tag=${IMAGE_TAG}"
 
-render() {  # render an IAM template, filling ${ACCOUNT_ID} and ${ECR_REPO}
-  sed -e "s|\${ACCOUNT_ID}|${ACCOUNT_ID}|g" -e "s|\${ECR_REPO}|${ECR_REPO}|g" "$1"
+render() {  # render an IAM template, filling ${ACCOUNT_ID}, ${ECR_REPO}, ${AVP_STORE_ID}, ${GUARDRAIL_ID}
+  sed -e "s|\${ACCOUNT_ID}|${ACCOUNT_ID}|g" -e "s|\${ECR_REPO}|${ECR_REPO}|g" \
+      -e "s|\${AVP_STORE_ID}|${AVP_STORE_ID}|g" -e "s|\${GUARDRAIL_ID}|${GUARDRAIL_ID}|g" "$1"
 }
 
 # ------------------------------------------------------------------ 3. ECR repo
@@ -100,6 +127,15 @@ ensure_role "$INSTANCE_ROLE" "$HERE/iam/apprunner-instance-trust.json"
 render "$HERE/iam/bedrock-invoke-policy.json" > "$TMP/bedrock.json"
 aws iam put-role-policy --role-name "$INSTANCE_ROLE" --policy-name "${RESOURCE_PREFIX}-bedrock-invoke" \
   --policy-document "file://$TMP/bedrock.json"
+if [ -n "$AVP_STORE_ID" ] && [ -n "$GUARDRAIL_ID" ]; then
+  log "managed guards: Verified Permissions store and Bedrock Guardrail on"
+  render "$HERE/iam/managed-guards-policy.json" > "$TMP/guards.json"
+  aws iam put-role-policy --role-name "$INSTANCE_ROLE" --policy-name "${RESOURCE_PREFIX}-managed-guards" \
+    --policy-document "file://$TMP/guards.json"
+else
+  log "managed guards: no ${AWS_RESOURCES_FILE##*/} (run infra/setup_aws.py); service runs the local guard only"
+  aws iam delete-role-policy --role-name "$INSTANCE_ROLE" --policy-name "${RESOURCE_PREFIX}-managed-guards" 2>/dev/null || true
+fi
 
 ACCESS_ROLE_ARN="$(aws iam get-role --role-name "$ACCESS_ROLE" --query Role.Arn --output text)"
 INSTANCE_ROLE_ARN="$(aws iam get-role --role-name "$INSTANCE_ROLE" --query Role.Arn --output text)"
@@ -123,6 +159,7 @@ wait_settled() {  # arn -> prints final status
 }
 
 export IMAGE_URI ACCESS_ROLE_ARN INSTANCE_ROLE_ARN APP_BUDGET_USD APP_OFFLINE
+export AVP_STORE_ID AVP_NAMESPACE GUARDRAIL_ID GUARDRAIL_VERSION AWS_RESOURCES_JSON
 python3 - "$TMP/source.json" "$TMP/instance.json" "$TMP/health.json" <<'PY'
 import json, os, sys
 env = {"LEDGECLOSE_DATA": "/app/data/standin", "LEDGECLOSE_OUT": "/app/out/ui",
@@ -130,6 +167,11 @@ env = {"LEDGECLOSE_DATA": "/app/data/standin", "LEDGECLOSE_OUT": "/app/out/ui",
        "AWS_REGION": "us-east-1", "AWS_DEFAULT_REGION": "us-east-1"}
 if os.environ.get("APP_OFFLINE", "0") in {"1", "true", "yes"}:
     env["LEDGECLOSE_OFFLINE"] = "1"
+for key, var in (("LEDGECLOSE_AVP_STORE", "AVP_STORE_ID"), ("LEDGECLOSE_AVP_NAMESPACE", "AVP_NAMESPACE"),
+                 ("LEDGECLOSE_GUARDRAIL_ID", "GUARDRAIL_ID"), ("LEDGECLOSE_GUARDRAIL_VERSION", "GUARDRAIL_VERSION"),
+                 ("LEDGECLOSE_AWS_RESOURCES", "AWS_RESOURCES_JSON")):
+    if os.environ.get(var):
+        env[key] = os.environ[var]
 source = {"ImageRepository": {"ImageIdentifier": os.environ["IMAGE_URI"], "ImageRepositoryType": "ECR",
                               "ImageConfiguration": {"Port": "8080", "RuntimeEnvironmentVariables": env}},
           "AutoDeploymentsEnabled": False,

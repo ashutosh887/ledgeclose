@@ -46,7 +46,7 @@ CLEAN = {
 def isolated(monkeypatch, tmp_path):
     """No resources file, no env config, no cached clients, no real AWS."""
     for k in ("LEDGECLOSE_OFFLINE", "LEDGECLOSE_AVP_STORE", "LEDGECLOSE_AVP_NAMESPACE",
-              "LEDGECLOSE_GUARDRAIL_ID", "LEDGECLOSE_GUARDRAIL_VERSION"):
+              "LEDGECLOSE_GUARDRAIL_ID", "LEDGECLOSE_GUARDRAIL_VERSION", "LEDGECLOSE_AWS_RESOURCES"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(ag, "RESOURCES_PATH", tmp_path / "aws_resources.json")
     monkeypatch.setattr(ag, "_clients", {})
@@ -110,6 +110,19 @@ def test_config_from_resources_file(isolated):
     }))
     assert ag.avp_config() == ("PSfile", {"p1": "missing_po"}, "")
     assert ag.guardrail_config() == ("gfile", "3")
+
+
+def test_config_from_resources_env(isolated, monkeypatch):
+    (isolated / "aws_resources.json").write_text(json.dumps({"avp": {"policy_store_id": "PSfile"}}))
+    monkeypatch.setenv("LEDGECLOSE_AWS_RESOURCES", json.dumps({
+        "avp": {"policy_store_id": "PSenv", "policy_ids": {"p9": "gst_invalid"}, "namespace": "NS"},
+        "guardrail": {"id": "genv", "version": 2},
+    }))
+    assert ag.avp_config() == ("PSenv", {"p9": "gst_invalid"}, "NS")
+    assert ag.guardrail_config() == ("genv", "2")
+    # bad JSON in the env var falls back to the file
+    monkeypatch.setenv("LEDGECLOSE_AWS_RESOURCES", "{not json")
+    assert ag.avp_config()[0] == "PSfile"
 
 
 # ---------------------------------------------------------------- fake service responses

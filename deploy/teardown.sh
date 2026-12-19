@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Delete exactly what deploy.sh created: the App Runner service, the two IAM roles
-# (with their inline policies) and the ECR repo (with its images).
+# Delete exactly what deploy.sh and deploy_lambda.sh created: the App Runner service, the Lambda
+# function (and its URL), the three IAM roles (with their inline policies) and the ECR repo (with its images).
 # Required env: RESOURCE_PREFIX. Uses the AWS credentials in the shell.
 set -euo pipefail
 
@@ -16,10 +16,12 @@ SERVICE_NAME="${RESOURCE_PREFIX}-app"
 ECR_REPO="${RESOURCE_PREFIX}-ecr"
 ACCESS_ROLE="${RESOURCE_PREFIX}-ecr-access-role"
 INSTANCE_ROLE="${RESOURCE_PREFIX}-instance-role"
+FUNCTION_NAME="${RESOURCE_PREFIX}-fn"
+LAMBDA_ROLE="${RESOURCE_PREFIX}-lambda-role"
 
 if [ "${1:-}" != "--yes" ]; then
-  printf 'Delete App Runner service %s, roles %s and %s, ECR repo %s (all images) in %s? [y/N] ' \
-    "$SERVICE_NAME" "$ACCESS_ROLE" "$INSTANCE_ROLE" "$ECR_REPO" "$REGION"
+  printf 'Delete App Runner service %s, Lambda %s, roles %s %s %s, ECR repo %s (all images) in %s? [y/N] ' \
+    "$SERVICE_NAME" "$FUNCTION_NAME" "$ACCESS_ROLE" "$INSTANCE_ROLE" "$LAMBDA_ROLE" "$ECR_REPO" "$REGION"
   read -r ans
   [ "$ans" = "y" ] || [ "$ans" = "Y" ] || die "aborted"
 fi
@@ -45,6 +47,14 @@ else
   log "no service $SERVICE_NAME"
 fi
 
+# 1b. Lambda function (its URL and resource policy go with it)
+if aws lambda get-function --function-name "$FUNCTION_NAME" >/dev/null 2>&1; then
+  aws lambda delete-function --function-name "$FUNCTION_NAME"
+  log "deleted function $FUNCTION_NAME"
+else
+  log "no function $FUNCTION_NAME"
+fi
+
 # 2. roles: inline policies, then the role
 delete_role() {
   local name="$1" p
@@ -60,6 +70,7 @@ delete_role() {
 }
 delete_role "$ACCESS_ROLE"
 delete_role "$INSTANCE_ROLE"
+delete_role "$LAMBDA_ROLE"
 
 # 3. ECR repo and its images
 if aws ecr describe-repositories --repository-names "$ECR_REPO" >/dev/null 2>&1; then
