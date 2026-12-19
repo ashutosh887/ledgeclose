@@ -87,7 +87,7 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 | India set (298 invoices) | 43 / 43 GSTR-2B and GSTIN cases caught, 0 wrong payments, 0 false alarms |
 | Guard mutation testing | 20 / 20 mutants killed |
 | Stress tests | 53 / 53 |
-| Tests | 356 pass |
+| Tests | 359 pass |
 | CI | `.github/workflows/ci.yml` runs the tests and the stand-in eval offline on every GitHub push; `.gitlab-ci.yml` has the same jobs, switched on by `LEDGECLOSE_CI=1` |
 
 ## AWS services
