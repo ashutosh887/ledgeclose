@@ -1,5 +1,7 @@
 # LedgeClose
 
+Write-up on AWS Builder Center: [Can you trust an AI agent with money?](https://builder.aws.com/content/3Nm5VrAA5Gjad2gj721cushxpwM/can-you-trust-an-ai-agent-with-money-stopping-prompt-injection-with-amazon-bedrock-guardrails-verified-permissions-and-agentcore)
+
 LedgeClose closes a group's books on day one. I built it solo in one day at a hackathon, on synthetic data I generated and labelled. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
 
 ![LedgeClose landing page](web/public/help/landing.webp)
