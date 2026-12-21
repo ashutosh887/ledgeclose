@@ -89,7 +89,7 @@ def _bank() -> pd.DataFrame:
     rows.append(dict(value_date=date(2026, 3, 6), amount=2090.0, debit_credit="C", reference="UTRZ1",
                      narration="NEFT Cr-ZIPPY LOGISTICS", account="ACC1", source_file="stmt_2026-03-06.txt"))
     rows.append(dict(value_date=date(2026, 3, 10), amount=400.0, debit_credit="C", reference="REF77",
-                     narration="NEFT Cr-X-SLOWCO COURIERS-LENSKART", account="ACC1", source_file="stmt_2026-03-10.txt"))
+                     narration="NEFT Cr-X-SLOWCO COURIERS-ACME RETAIL", account="ACC1", source_file="stmt_2026-03-10.txt"))
     return pd.DataFrame(rows)
 
 

@@ -13,7 +13,7 @@ Notable changes, newest first. Times are IST on 2026-12-19.
 - Guard mutation testing adds a single-fault probe per Cedar rule and scores the India set: 20 of 20 mutants killed (18 by labelled cases, 2 only by probes), 20 s.
 - The scorer counts a payment that needed a controller's signature (above the auto-pay tier, or a GSTR-2B gap) as wrong when no signature is recorded.
 - India checks, each active only when its optional input exists. GSTR-2B gate: an invoice missing from 2B, with tax off by over ₹1 or with itc_avl N goes to sign-off with itc_at_risk (Cedar forbid itc_unconfirmed); a cancelled supplier GSTIN holds. MSME clock: due date = acceptance + min(credit_days, 45), sign-off queue ranked by days left, msme_exposure (unpaid past-due dues, section 16 interest in paise) in run_meta. `make india`: 298 invoices, 43 / 43 planted caught, 0 wrong payments, 0 false alarms.
-- Prepaid returns with no refund are flagged pending with evidence; over-refunds and refunds without a return are wrong. 1,626 orders, ₹3,53,191 owed on the Track 06 pack. Cash fault eval 238 of 238, 0 false alarms.
+- Prepaid returns with no refund are flagged pending with evidence; over-refunds and refunds without a return are wrong. 1,626 orders, ₹3,53,191 owed on the order-to-cash test pack. Cash fault eval 238 of 238, 0 false alarms.
 - Multi-page PDF invoices read with asynchronous Textract through S3.
 - Help page with a Try button per feature, every AWS service and screenshots. Data flow page with the pipeline and Sankey charts.
 - CloudFront in front of the live service.
@@ -26,11 +26,11 @@ Notable changes, newest first. Times are IST on 2026-12-19.
 - Nightly close at 06:00 IST on EventBridge Scheduler.
 - "Ask the close" uses Claude Opus 5.5 with 9 read-only tools and no write tool. Code checks every number in an answer against the data.
 - Ed25519 payment receipts and `make audit`. 374 of 374 payments verified, and every tampered receipt fails.
-- An order leg claims each of the 23,841 bank credit lines in the Track 06 pack. Haiku reads only the narrations the rules cannot place.
+- An order leg claims each of the 23,841 bank credit lines in the order-to-cash test pack. Haiku reads only the narrations the rules cannot place.
 - `make ship` pushes to every remote and redeploys the live link from a clean copy of the commit.
 
 ## [0.3.0] 12:38 to 13:39: order-to-cash close and UI
-- Cash close on the Track 06 pack across gateway, COD and store legs. 193,025 orders traced in 36 s, each closed, pending or wrong, with evidence.
+- Cash close on the order-to-cash test pack across gateway, COD and store legs. 193,025 orders traced in 36 s, each closed, pending or wrong, with evidence.
 - Planted-fault cash eval. 208 of 208 caught, 0 false alarms.
 - S3, Glue and Athena lake over the close pack. DynamoDB payment memory, S3 run archive.
 - PDF invoices go through Textract AnalyzeExpense, then Haiku, then code cross-checks. 40 of 40 PDFs read exactly.

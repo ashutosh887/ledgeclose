@@ -12,7 +12,7 @@ Environment:
     PROJECT_TAG_VALUE  required; tag value
     AWS_PROFILE        optional; default credential chain otherwise
     CLOSE_PACK_DIR     optional; the source pack folder (or pass --source).
-                       Default: data/close/lenskart-0-day-close-2026-07-to-2026-12
+                       Default: data/close/pack
 
 Creates, in us-east-1:
     1. S3 bucket (private, all public access blocked, SSE-S3, bucket-owner-enforced, TLS-only
@@ -58,7 +58,7 @@ from ledgeclose import aws_guards, mt940  # noqa: E402
 
 REGION = "us-east-1"
 OUT = aws_guards.RESOURCES_PATH
-DEFAULT_PACK = ROOT / "data" / "close" / "lenskart-0-day-close-2026-07-to-2026-12"
+DEFAULT_PACK = ROOT / "data" / "close" / "pack"
 RAW = "raw/"
 FEEDS = "curated/feeds/"
 BANK_LINES = "curated/bank_lines/"

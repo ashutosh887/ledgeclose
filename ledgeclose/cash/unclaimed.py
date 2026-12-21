@@ -27,6 +27,7 @@ LEDGECLOSE_OFFLINE=1: rules only, no model calls.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -89,7 +90,7 @@ _CHARGES = re.compile(r"\bCHGS?\b|\bCHARGES?\b|\bGST ON\b|\bCOMMISSION\b|\bFEES?
 _XFER = re.compile(r"^\s*(?:NEFT|RTGS|IMPS|UPI|IFT|NFT|FT)\s*[-/:]?\s*(?:CR|DR)?\s*[-/:]\s*(?P<utr>[A-Z0-9]+)\s*[-/:]\s*(?P<who>[^-/]+)", re.I)
 _TOKEN = re.compile(r"\b[A-Z0-9][A-Z0-9_\-]{7,40}\b")
 _SETTLE_ID = re.compile(r"\b([A-Z][A-Z_]+-\d{8}-\d+)\b")   # as in gateway.bank_keys
-_OWN = re.compile(r"\bLENSKART\b|\bLENS\s*KART\b", re.I)
+_OWN = re.compile(os.environ.get("LEDGECLOSE_OWN_NAMES", r"\bACME\s*RETAIL\b|\bACME\b"), re.I)
 
 
 def _norm(s) -> str:
@@ -348,7 +349,7 @@ SCHEMA = {
 }
 
 SYSTEM = (
-    "You read Indian bank statement credit lines (MT940) for Lenskart, an eyewear retailer, during the "
+    "You read Indian bank statement credit lines (MT940) for a retailer during the "
     "month-end cash close. Each line is a credit that no order, gateway settlement, courier COD "
     "remittance or store cash deposit claimed. For each line give: category (one of the enum), "
     "counterparty (the remitter as written, or '' if not readable), possible_reference (a UTR, "

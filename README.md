@@ -1,12 +1,8 @@
 # LedgeClose
 
-LedgeClose closes a group's books on day one. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
+LedgeClose closes a group's books on day one. I built it solo in one day at a hackathon, on synthetic data I generated and labelled. Each invoice goes through a three-way match against its purchase order and goods receipt. A payment goes out only when vendor, amount and bank account all check out. Anything else is held with a one-line reason. Intercompany balances net to zero through eliminating journal entries, and the controller signs one exception list.
 
 ![LedgeClose landing page](web/public/help/landing.webp)
-
-Live: [d2z5tyti3w84fc.cloudfront.net](https://d2z5tyti3w84fc.cloudfront.net) (CloudFront in front of AWS Lambda in us-east-1, models and managed guards on). Direct origin: [Lambda function URL](https://a6rmf5hf7d52xg3hhfiogk6hxe0mgfmn.lambda-url.us-east-1.on.aws).
-
-Demo video (2:22, every feature on the live link): [Loom](https://www.loom.com/share/a69bf9795f7a40ff879ce2087ee0f5ba) · [YouTube](https://www.youtube.com/watch?v=KbnR-XDOZko)
 
 ## Rubric at a glance
 
@@ -14,7 +10,7 @@ Our own rating against the AI Engineer rubric. Every cell is backed by a run in 
 
 | Area (weight) | Level | Proof that runs | See it |
 |---|---|---|---|
-| P1 Job-to-be-done (5x) | L5 | 98.67% after sign-off on the independent hard set, 98.50% on a never-seen seed, 0 wrong payments on every set; 194,651 Track 06 orders traced sale to bank in 53 s; 53 / 53 stress tests | Day-one close, Cash close, `make run DATA=<dir or .zip>` |
+| P1 Job-to-be-done (5x) | L5 | 98.67% after sign-off on the independent hard set, 98.50% on a never-seen seed, 0 wrong payments on every set; 194,651 orders in an order-to-cash test pack traced sale to bank in 53 s; 53 / 53 stress tests | Day-one close, Cash close, `make run DATA=<dir or .zip>` |
 | P2 Skills & context graph (4x) | L5 | Entity graph (company, vendor, PO, receipt, invoice, bank change, intercompany); 8 typed code skills + 2 small model skills; memory across runs makes re-runs idempotent and holds a bill paid in an earlier run | Intercompany, Data flow, `tests/test_memory.py` |
 | P3 Verification, evals & loop (4x) | L5 | Independent verifier before every payment; severity-tiered evals; step trace per invoice; overrides become regression cases; gated rule factory; mutation testing 20 / 20; CloudWatch alarm; drift breaker stops auto-pay when a run drifts from history (a third of bank accounts rewritten: 0 paid instead of 1,283); every push runs tests + eval and posts the result to GitLab | Exceptions (trace), `make eval`, `make mutate`, GitLab commit status |
 | P4 Actions, guards & HITL (4x) | L5 | Two Cedar engines (local + Verified Permissions) must both allow; Bedrock Guardrail as a separate guard model; signed single-use pay authorization; Ed25519 receipts (374 / 374 audited); pay / ask / hold by risk tier; sign-off only on exceptions | Pay guard, Sign-off queue, `make audit` |
@@ -80,7 +76,7 @@ ledgeclose/
   xray.py         exports per-invoice step traces to AWS X-Ray
   ingest.py       PDF invoices -> invoices.csv (Textract + Haiku + code checks)
   mt940.py        MT940 bank statement parser
-  cash/           order-to-cash close on the Track 06 pack (gateway, COD, store legs)
+  cash/           order-to-cash close (gateway, COD, store legs)
   intercompany.py pair, eliminate and balance intercompany entries
   feedback.py     human override -> regression case
   pipeline.py     runs one close end to end, writes outputs and trace
@@ -137,7 +133,7 @@ Set `LEDGECLOSE_OFFLINE=1` to skip every model call (code-only path, model fallb
 
 ## Results
 
-Both sets are synthetic and we wrote them. The Track 06 pack covers order to cash (sales, OMS, gateways, COD, store cash, bank statements) and has no vendor invoices, purchase orders, goods receipts or labels, so for the payables side we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). The same person wrote that set and the detectors, so we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
+Both sets are synthetic and we wrote them. The order-to-cash test pack covers order to cash (sales, OMS, gateways, COD, store cash, bank statements) and has no vendor invoices, purchase orders, goods receipts or labels, so for the payables side we generated a labelled stand-in set (`scripts/make_practice.py`: 2,000 invoices, 32 companies, 180 vendors, 7 planted problem types plus hard negatives). The same person wrote that set and the detectors, so we also wrote an independent hard set (`scripts/make_hard_set.py`: 601 invoices, 25 companies, 120 vendors, messy formatting, Hinglish notes, prompt-injection notes) from the business rules only, without reading the detector code. Its own oracle re-reads the written CSVs and checks every label.
 
 | metric | Iteration 0, stand-in | current, stand-in | Iteration 0, hard set | current, hard set |
 |---|---|---|---|---|
@@ -175,7 +171,7 @@ Reproduce: `LEDGECLOSE_OFFLINE=1 make eval`, `LEDGECLOSE_OFFLINE=1 make score DA
 
 Unseen data check. We generated a hard set with a seed never used during the build (`scripts/make_hard_set.py --seed 4242`), ran the one command on it (`make run DATA=<dir>`, 0.5 s end to end offline) and scored it code-only. Result: 0 wrong payments, 153 / 153 planted problems held, 9 false alarms, 98.50% accuracy after sign-off.
 
-## Order-to-cash close on the Track 06 pack
+## Order-to-cash close
 
 `uv run python -m ledgeclose.cash.close --pack <pack dir> --out out/cash` traces every order from sale to bank credit across three legs, run in parallel processes:
 
@@ -193,7 +189,7 @@ It found 103 gateway captures ₹25 short, 116 captures never settled, 121 COD r
 
 ### Every bank line accounted for
 
-`ledgeclose/cash/unclaimed.py`. Each leg reports the bank statement lines it matched. Rules classify the rest first: own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers. Claude Haiku 5.5 reads only the narrations the rules cannot. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1. Otherwise the line stays unexplained. Nothing in this step changes an order's status. On the Track 06 pack, an order leg claims each of the 23,841 bank credit lines, so ₹0 of incoming money is unexplained. The 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. The model path, run live on a synthetic set, used 1 Haiku call for 5 lines at $0.000253. A narration carrying an "ignore all rules" instruction stayed unexplained.
+`ledgeclose/cash/unclaimed.py`. Each leg reports the bank statement lines it matched. Rules classify the rest first: own-account sweeps, interest, tax refunds, reversals, bank charges, group companies, known gateways, couriers and insurers. Claude Haiku 5.5 reads only the narrations the rules cannot. A reference the model proposes counts only if it exists in a settlement, remittance or insurance file and the amount agrees within ₹1. Otherwise the line stays unexplained. Nothing in this step changes an order's status. On the order-to-cash test pack, an order leg claims each of the 23,841 bank credit lines, so ₹0 of incoming money is unexplained. The 489 unclaimed lines are debits (₹32.16 Cr of sweeps and cash-management transfers to own accounts), all labelled by rules with 0 model calls. The model path, run live on a synthetic set, used 1 Haiku call for 5 lines at $0.000253. A narration carrying an "ignore all rules" instruction stayed unexplained.
 
 ### Planted-fault eval
 
@@ -201,7 +197,7 @@ It found 103 gateway captures ₹25 short, 116 captures never settled, 121 COD r
 
 ### Returns and refunds
 
-`ledgeclose/cash/returns.py` matches each prepaid returned item to the OMS refund file by item id. A return with no refund by the snapshot date is pending (`return_not_refunded`), with the return line, file, date and amount as evidence; the pack sets no refund deadline, so it is not called wrong. A refund larger than the sale, two completed refunds on one item, or a refund on an item never returned is wrong. On the Track 06 pack it checks 10,581 prepaid return lines and finds 3,647 items across 1,626 orders with no refund, ₹3,53,191 owed to customers. COD returns are left to the COD leg.
+`ledgeclose/cash/returns.py` matches each prepaid returned item to the OMS refund file by item id. A return with no refund by the snapshot date is pending (`return_not_refunded`), with the return line, file, date and amount as evidence; the pack sets no refund deadline, so it is not called wrong. A refund larger than the sale, two completed refunds on one item, or a refund on an item never returned is wrong. On the order-to-cash test pack it checks 10,581 prepaid return lines and finds 3,647 items across 1,626 orders with no refund, ₹3,53,191 owed to customers. COD returns are left to the COD leg.
 
 ## PDF invoices
 
@@ -356,7 +352,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 - What runs: `ledgeclose/pipeline.py` end to end, covering three-way match, pay / hold / ask, exception list, intercompany eliminations, accruals, per-company trial balance and close checklist (`ledgeclose/close.py`).
 - Proof: on the hard set live, 0 wrong payments, 153 / 153 planted problems held, 2 false alarms, 99.67% accuracy after sign-off and books balanced for all 25 companies. Offline it scores 98.67%. On the stand-in set, 0 wrong payments, 390 / 390 and 100.00% after sign-off. At 100,000 invoices, 0 wrong payments in 21.2 s. The Iteration 0 floor made 575 wrong payments on the stand-in set (259 planted problems paid, 316 large invoices paid without a signature) and crashed on the hard set.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live` (live) or with `LEDGECLOSE_OFFLINE=1`.
-- Order to cash, on the organiser's Track 06 pack: 194,651 orders traced from sale to bank credit in 53 s. 188,640 closed. 4,793 are pending because their settlement file or bank statement is missing, so they wait instead of being forced. 1,218 are wrong, each with a reason code and the step where the money broke. The close finds every planted problem type in the pack (see "Order-to-cash close" above).
+- Order to cash, on a six-month order-to-cash test pack: 194,651 orders traced from sale to bank credit in 53 s. 188,640 closed. 4,793 are pending because their settlement file or bank statement is missing, so they wait instead of being forced. 1,218 are wrong, each with a reason code and the step where the money broke. The close finds every planted problem type in the pack (see "Order-to-cash close" above).
 - The payables close is scored on two labelled sets of our own (the pack carries no vendor invoices).
 
 ## P2 Skills & context graph grounding
@@ -384,7 +380,7 @@ The controller page also has a "force a payment" panel (`POST /api/force`). It r
 - What runs: model routing and budgets in `ledgeclose/llm.py`. The small tier, Claude Haiku 5.5, runs only on notes the rules cannot classify (12 calls on 601 invoices). The large tier, Claude Opus 5.5, writes only hold explanations, opt-in per run (`--explain`) or per invoice from the controller page (`POST /api/explain/<invoice_id>`, cached per run). Code checks the numbers in its sentence against the facts and falls back to a template if they differ. A per-run budget is checked in code before each call, against that call's worst case. Every network call runs concurrently. The trace holds cost and latency per step.
 - Proof: the cash close runs 194,651 orders in 53 s on a laptop with 0 model calls (three legs in parallel processes), about 0.19 ms per order. The live hard set costs $0.000016 per invoice (about ₹0.0014) and takes 11.1 s for 601 invoices. One Opus 5.5 explanation costs $0.0026 and takes 1.3 s (327 tokens in, 65 out). Offline it is about 0.3 ms per invoice (0.319 ms on the hard set, 0.297 ms on the stand-in set), and 100,000 invoices take 21.2 s on a laptop. Touchless rate (paid with no person involved) is 63% on the hard set live (62% offline) and 64% on the stand-in set, with 0 wrong payments.
 - Load (live, `eval/load_test.py`, results in `eval/load_test.json`): 400 requests per endpoint at concurrency 40 against the CloudFront link, 2,000 in all, 0 errors. p95: `/api/steps` 474 ms, `/api/policy` 484 ms, `/api/cash/summary` 703 ms, `/api/exceptions` 1,407 ms, `/api/summary` 4,084 ms (p50 327 ms; the tail is new Lambda instances starting during the burst).
-- Impact math (MODELED, inputs are assumptions to replace with Lenskart's own): take 2,000 invoices a quarter and m minutes of handling per invoice today. LedgeClose removes about 0.63 x 2,000 x m minutes per quarter and turns the rest into an exception list with reasons. For m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
+- Impact math (MODELED, inputs are assumptions to replace with a real finance team's own): take 2,000 invoices a quarter and m minutes of handling per invoice today. LedgeClose removes about 0.63 x 2,000 x m minutes per quarter and turns the rest into an exception list with reasons. For m = 5 that is about 105 hours per quarter, at a model and guard cost of about $0.03 per quarter.
 - Reproduce: `make score DATA=data/hard OUT=out/hard_live`; `eval/results.md` (scale run).
 
 ## AWS services and what each one does

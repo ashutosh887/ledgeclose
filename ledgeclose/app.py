@@ -673,7 +673,7 @@ def api_explain(invoice_id: str) -> dict:
     return {**out, "cached": False}
 
 
-# ---------------------------------------------------------------- cash close (Track 06 pack)
+# ---------------------------------------------------------------- cash close (order-to-cash pack)
 def cash_dir() -> Path:
     return Path(os.environ.get("LEDGECLOSE_CASH_OUT", "out/cash"))
 

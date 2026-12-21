@@ -17,7 +17,7 @@ def _csv(path: Path, rows: list[dict]):
     pd.DataFrame(rows).to_csv(path, index=False)
 
 
-def _sale(oid, day, nav, gw, amt, fac, sku="P1", brand="Lenskart", item=None, remark="Sale"):
+def _sale(oid, day, nav, gw, amt, fac, sku="P1", brand="Acme", item=None, remark="Sale"):
     return {"display_order_code": oid, "sale_order_item_code": item or f"9{oid}", "nav_channel": nav,
             "payment_gateway": gw, "grand_total": amt, "shipping_charges": 0, "store_credit": 0,
             "order_facility_code": fac, "facility_code": fac, "remark": remark, "sku_code": sku,
@@ -80,7 +80,7 @@ def pack(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     _csv(p / "franchise/franchise_master/date_partition=2026-07-01/data-000000000000.csv",
          [{"facility_code": "HKF001", "facility_margin": 9, "as_of": "2026-07-01"}])
     _csv(p / "franchise/franchise_brand_margin/date_partition=2026-07-01/data-000000000000.csv",
-         [{"fld_margin_id": 9, "fld_brand": "lenskart", "fld_margin_percentage": 28, "fld_status": 1, "version": 1}])
+         [{"fld_margin_id": 9, "fld_brand": "acme", "fld_margin_percentage": 28, "fld_status": 1, "version": 1}])
     _csv(p / "cogs/cogs_by_pid_facility_2026-07.csv",
          [{"pid": "P1", "facility": "HKF001", "qty": 2, "net_cogs": 200}])
 
@@ -104,7 +104,7 @@ def pack(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
         bl("3003", "2026-07-02", 500.0, "TESTCITY CSH/CASH  -02/07-LKHACK   001OTHERS"),
         bl("3003", "2026-07-04", 400.0, "TESTCITY CSH/CASH  -04/07-LKHACK   002OTHERS"),
         bl("3003", "2026-07-07", 1000.0, "CASH MANAGEMENT SERVICES 1OTHERS", dc="D"),
-        bl("2002", "2026-08-16", 1000.0, "NEFT Cr-T1-MEDIBUDDY-LENSKART SOLUTIONS LTD"),
+        bl("2002", "2026-08-16", 1000.0, "NEFT Cr-T1-MEDIBUDDY-ACME RETAIL LTD"),
     ])
     return p, bank
 

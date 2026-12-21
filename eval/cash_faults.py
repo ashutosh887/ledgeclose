@@ -1,6 +1,6 @@
 """Planted-fault eval for the order-to-cash close.
 
-The Track 06 pack has no labels, so we make some: copy the pack (the two large feeds,
+The order-to-cash pack has no labels, so we make some: copy the pack (the two large feeds,
 sales_report and oms, are linked, not copied, and never changed), plant known faults
 in the small feeds, run the close on both packs and check that
 

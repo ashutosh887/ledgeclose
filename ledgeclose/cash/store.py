@@ -16,8 +16,8 @@ franchise-wallet (FOFO stores)
     The ledger (cms_pos/wallet_transaction_report) must carry, per order:
       OTC          JIT_ORDER_DEDUCTION = product cost (cogs unit x (1 + tax_pc)) of the
                    paid lines; plus COLLECTION_REIMBURSEMENT = sale when the customer paid
-                   Lenskart (card / UPI); nothing when the franchise kept the cash.
-      DTC + cash   COLLECTION_DEDUCTION = sale (the franchise collected Lenskart's money).
+                   the brand (card / UPI); nothing when the franchise kept the cash.
+      DTC + cash   COLLECTION_DEDUCTION = sale (the franchise collected the brand's money).
       Bulk         BULK_ORDER_DEDUCTION total = sale.
     and the franchise must sit on a margin contract (franchise_master.facility_margin ->
     franchise_brand_margin) that has a rate for every brand it sold.
@@ -851,7 +851,7 @@ def _wallet(pack: Path, snapshot: date, sales: pd.DataFrame, orders: pd.DataFram
                     detail.append(f"margin id {mid} has no rate for {', '.join(miss)}")
                 franchise_margin = sum((a or 0) * rates.get((mid, b_), np.nan) / 100.0 for b_, a in items
                                        if (mid, b_) in rates)
-        # net wallet movement (franchise pays Lenskart +)
+        # net wallet movement (franchise pays the brand +)
         sign = {"JIT_ORDER_DEDUCTION": 1, "COLLECTION_DEDUCTION": 1, "BULK_ORDER_DEDUCTION": 1,
                 "COLLECTION_REIMBURSEMENT": -1, "CUSTOMER_ORDER_REFUND": 1, "STORE_ORDER_REFUND": -1,
                 "BULK_ORDER_REFUND": -1}

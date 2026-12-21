@@ -359,7 +359,7 @@ def _norm_razorpay_pos(r: pd.DataFrame) -> pd.DataFrame:
         "type": np.where(refund.fillna(False).to_numpy(bool), "refund", "payment"),
         "txn_id": _col(r, "txn_id"),
         "orig_txn_id": _col(r, "orig_txn_id"),
-        "order_id": _col(r, "lenskart_order_id"),
+        "order_id": _col(r, "merchant_order_id"),
         "mode": _mode(_col(r, "payment_mode")),
         "gross": _num(r, "gross_amt"),
         "fee": _num(r, "mdr_amt"),
@@ -1218,7 +1218,7 @@ def main(argv: list[str] | None = None) -> int:
     from ledgeclose import mt940
 
     ap = argparse.ArgumentParser(description="Gateway leg of the order-to-cash close")
-    ap.add_argument("pack", nargs="?", default="data/close/lenskart-0-day-close-2026-07-to-2026-12")
+    ap.add_argument("pack", nargs="?", default="data/close/pack")
     ap.add_argument("--snapshot", default="2027-01-31")
     ap.add_argument("--out", default="out/cash")
     a = ap.parse_args(argv)

@@ -42,8 +42,8 @@ def pack(tmp_path: Path) -> Path:
 
 def test_unclaimed_lines_skips_claimed_and_flags_copies():
     bank = pd.DataFrame([
-        _line(1, 900.0, "NEFT Cr-U1-ZPAY-LENSKART", reference="U1"),
-        _line(2, 900.0, "NEFT Cr-U1-ZPAY-LENSKART", reference="U1"),   # exact copy of line 1
+        _line(1, 900.0, "NEFT Cr-U1-ZPAY-ACME RETAIL", reference="U1"),
+        _line(2, 900.0, "NEFT Cr-U1-ZPAY-ACME RETAIL", reference="U1"),   # exact copy of line 1
         _line(3, 50.0, "SOMETHING ELSE"),
         _line(4, 70.0, "LATE LINE", vd="2026-04-02"),                  # after the snapshot
     ])
@@ -60,12 +60,12 @@ def test_unclaimed_lines_skips_claimed_and_flags_copies():
     ("INT.PD 01-01-2026 TO 31-03-2026", "C", "interest"),
     ("CBDT INCOME TAX REFUND AY 2025-26", "C", "tax_refund"),
     ("NEFT RETURN - ACCOUNT CLOSED - HACK000123", "C", "refund_or_reversal"),
-    ("NEFT Cr-UTR99-LENSKART RETAIL PVT LTD-LENSKART SOLUTIONS", "C", "intercompany_transfer"),
-    ("99990000009009   AUTO SWEEPOUT TO LENSKART SOLUTIONS P", "D", "intercompany_transfer"),
+    ("NEFT Cr-UTR99-ACME RETAIL PVT LTD-ACME RETAIL", "C", "intercompany_transfer"),
+    ("99990000009009   AUTO SWEEPOUT TO ACME RETAIL P", "D", "intercompany_transfer"),
     ("CASH MANAGEMENT SERVICES 999900009009OTHERS", "D", "intercompany_transfer"),
-    ("NEFT Cr-UTR1-RAZORPAY SOFTWARE PVT LTD-LENSKART SOLUTIONS", "C", "gateway_settlement"),
-    ("NEFT Cr-UTR2-BLUE DART EXPRESS LTD-LENSKART", "C", "cod_remittance"),
-    ("NEFT Cr-UTR3-MEDIBUDDY-LENSKART SOLUTIONS LTD", "C", "insurance_payout"),
+    ("NEFT Cr-UTR1-RAZORPAY SOFTWARE PVT LTD-ACME RETAIL", "C", "gateway_settlement"),
+    ("NEFT Cr-UTR2-BLUE DART EXPRESS LTD-ACME RETAIL", "C", "cod_remittance"),
+    ("NEFT Cr-UTR3-MEDIBUDDY-ACME RETAIL LTD", "C", "insurance_payout"),
     ("SMS CHARGES QTR", "D", "bank_charges"),
 ])
 def test_rules(narration, dc, cat):
@@ -81,9 +81,9 @@ def test_rules_leave_unreadable_lines_to_the_model():
 
 def test_names_come_from_the_pack(pack):
     names = U.Names.from_pack(pack)
-    hit = U.rule_classify(_line(1, 10.0, "NEFT Cr-X1-QUICKSHIP LOGISTICS-LENSKART"), names)
+    hit = U.rule_classify(_line(1, 10.0, "NEFT Cr-X1-QUICKSHIP LOGISTICS-ACME RETAIL"), names)
     assert hit["category"] == "cod_remittance" and hit["counterparty"] == "quickship"
-    hit = U.rule_classify(_line(1, 10.0, "NEFT Cr-X1-ZPAY PAYMENTS-LENSKART"), names)
+    hit = U.rule_classify(_line(1, 10.0, "NEFT Cr-X1-ZPAY PAYMENTS-ACME RETAIL"), names)
     assert hit["category"] == "gateway_settlement"
 
 
@@ -133,7 +133,7 @@ def test_model_reference_counts_only_when_files_and_amount_agree(pack, monkeypat
         _line(2, 1500.0, "BY CLG 0099 ZPAYUTR0001 PART"),      # real ref, wrong amount -> unexplained
         _line(3, 800.0, "MISC CREDIT 77"),                     # invented ref -> unexplained
         _line(4, 60.0, "MISC CREDIT 78"),                      # no ref -> unexplained, guess kept
-        _line(5, 40.0, "NEFT Cr-U9-ZPAY PAYMENTS-LENSKART"),   # rules: never sent to the model
+        _line(5, 40.0, "NEFT Cr-U9-ZPAY PAYMENTS-ACME RETAIL"),   # rules: never sent to the model
     ])
     answers = [
         {"id": 0, "category": "gateway_settlement", "counterparty": "zpay", "possible_reference": "ZPAYUTR0001", "confidence": 0.9},

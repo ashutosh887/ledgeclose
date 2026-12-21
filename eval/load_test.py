@@ -34,7 +34,7 @@ def pct(xs: list[float], p: float) -> float:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("base", nargs="?", default="https://d2z5tyti3w84fc.cloudfront.net")
+    ap.add_argument("base", nargs="?", default="http://localhost:8000")
     ap.add_argument("--n", type=int, default=400)
     ap.add_argument("--c", type=int, default=40)
     a = ap.parse_args()

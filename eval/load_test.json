@@ -1,5 +1,5 @@
 {
- "base": "https://d2z5tyti3w84fc.cloudfront.net",
+ "base": "https://<cloudfront-domain>",
  "at": "2026-12-19 15:29",
  "rows": [
   {

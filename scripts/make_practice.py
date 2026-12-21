@@ -1,4 +1,4 @@
-"""Generate the stand-in practice set (ours, synthetic) for Track 06 Day-Zero Close.
+"""Generate the stand-in practice set (ours, synthetic) for the day-zero close.
 
 Labelled ours. Swapped for the organiser's set the moment it lands in data/close/.
 Deterministic for a given --seed. Writes CSVs plus labels.csv (the answer key, used

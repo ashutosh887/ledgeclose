@@ -2,8 +2,6 @@
 
 What LedgeClose is, how it works and its numbers, on one page. This file changes in the same commit as the code it describes. The README has the full detail.
 
-Demo video (2:22, every feature on the live link): [Loom](https://www.loom.com/share/a69bf9795f7a40ff879ce2087ee0f5ba) · [YouTube](https://www.youtube.com/watch?v=KbnR-XDOZko)
-
 ## Screens
 
 ![LedgeClose landing page](../web/public/help/landing.webp)
@@ -81,7 +79,7 @@ Amazon SES sends the close report with Approve / Reject links for the sign-off q
 | Unseen seed through the one command | 0 wrong, 153 / 153, 9 false alarms, 98.5% after sign-off, 0.5 s offline |
 | Stand-in set (2,000 invoices) | 390 / 390, 0 false alarms, 100% after sign-off |
 | Iteration 0 floor | 575 wrong payments on the stand-in set (259 planted problems, 316 large invoices paid without a signature); crashes on the hard set |
-| Track 06 cash pack | 194,651 orders: 188,640 closed, 4,793 pending, 1,218 wrong; 53 s; 0 model calls |
+| Order-to-cash test pack | 194,651 orders: 188,640 closed, 4,793 pending, 1,218 wrong; 53 s; 0 model calls |
 | Cash planted-fault eval | 238 / 238 caught across 8 fault types, 0 false alarms over 180,801 untouched orders |
 | Bank lines | all 23,841 credit lines claimed by an order leg |
 | Payment audit | 374 / 374 receipts pass; every tampered receipt fails |
@@ -116,7 +114,7 @@ Bedrock (Haiku 5.5, Opus 5.5), Bedrock Guardrails, AgentCore Evaluations, Verifi
 
 ## Rubric map
 
-- P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 Track 06 orders traced (synthetic, shaped like Lenskart's feeds).
+- P1 job. Payables + cash + intercompany close, 0 wrong payments, 194,651 orders traced in a synthetic order-to-cash test pack.
 - P2 skills and graph. Small code skills + 2 model skills over a context graph. No single large prompt. The copilot uses read-only tools.
 - P3 evals and loop. Severity-tiered evals (run with the tests on every push; the result is the GitLab commit status), blind hard set, planted-fault cash eval, overrides become regression cases, gated rule factory, CloudWatch alarm on any wrong payment, `make audit`.
 - P4 guard and HITL. Two Cedar engines, Guardrail, signed executor, auditable receipts, exception-only sign-off in app and by email.

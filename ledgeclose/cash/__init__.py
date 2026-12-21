@@ -1,4 +1,4 @@
-"""Order-to-cash close on the Track 06 source pack.
+"""Order-to-cash close on an order-to-cash source pack.
 
 For every business day, follow each order from sale to money in the bank and say
 what is closed, what is still pending and what is wrong, with the evidence.

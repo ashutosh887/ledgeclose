@@ -7,8 +7,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-GL_URL="${GL_URL:-https://gitlab-visionhack.lenskart.com}"
-GL_PROJECT="${GL_PROJECT:-ashutoshj887/ledgeclose}"
+GL_URL="${GL_URL:?set GL_URL to the GitLab base URL}"
+GL_PROJECT="${GL_PROJECT:?set GL_PROJECT to group/project}"
 HOST="${GL_URL#https://}"
 GL_TOKEN="${GL_TOKEN:-$(printf 'protocol=https\nhost=%s\n\n' "$HOST" | git credential fill | sed -n 's/^password=//p')}"
 SHA="$(git rev-parse HEAD)"
